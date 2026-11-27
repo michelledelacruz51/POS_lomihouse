@@ -19,56 +19,10 @@
 
 <body>
 
-<section id="authScreen" class="auth-screen" aria-labelledby="authTitle">
-    <div class="auth-card">
-        <div class="auth-brand">
-            <div class="auth-logo">
-                <i class="fa-solid fa-utensils"></i>
-                <img class="logo-image" alt="">
-            </div>
-            <span>EDWIN'S LOMI HOUSE</span>
-        </div>
-
-        <div class="auth-heading">
-            <h1 id="authTitle">Welcome back</h1>
-            <p id="authSubtitle">Sign in to continue to your restaurant POS.</p>
-        </div>
-
-        <div class="auth-tabs" role="tablist" aria-label="Account access">
-            <button id="signInTab" class="auth-tab active" type="button" role="tab" aria-selected="true" aria-controls="signInForm" onclick="showAuthForm('signIn')">Sign In</button>
-            <button id="signUpTab" class="auth-tab" type="button" role="tab" aria-selected="false" aria-controls="signUpForm" onclick="showAuthForm('signUp')">Sign Up</button>
-        </div>
-
-        <form id="signInForm" class="auth-form" autocomplete="on">
-            <label for="signInEmail">Email address</label>
-            <input id="signInEmail" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
-
-            <label for="signInPassword">Password</label>
-            <input id="signInPassword" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
-
-            <button class="primary-btn auth-submit" type="submit">Sign In <i class="fa-solid fa-arrow-right"></i></button>
-        </form>
-
-        <form id="signUpForm" class="auth-form hidden" autocomplete="on">
-            <label for="signUpName">Full name</label>
-            <input id="signUpName" name="name" type="text" autocomplete="name" placeholder="Your name" maxlength="80" required>
-
-            <label for="signUpEmail">Email address</label>
-            <input id="signUpEmail" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
-
-            <label for="signUpPassword">Password</label>
-            <input id="signUpPassword" name="password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required>
-
-            <label for="signUpPasswordConfirm">Confirm password</label>
-            <input id="signUpPasswordConfirm" name="passwordConfirm" type="password" autocomplete="new-password" minlength="8" placeholder="Re-enter your password" required>
-
-            <button class="primary-btn auth-submit" type="submit">Create Account <i class="fa-solid fa-arrow-right"></i></button>
-        </form>
-
-        <p id="authMessage" class="auth-message" role="status" aria-live="polite"></p>
-        <p class="auth-footnote">Secure sign-in powered by Supabase.</p>
-    </div>
-</section>
+<div id="databaseConnectionNotice" class="database-connection-notice" role="status" aria-live="polite" hidden>
+    <span id="databaseConnectionMessage"></span>
+    <button id="retryDatabaseConnection" class="secondary-btn" type="button">Retry connection</button>
+</div>
 
 <div class="app">
 
@@ -87,76 +41,69 @@
             </div>
         </div>
 
-        <div class="menu-title">MAIN MENU</div>
-
-        <nav>
-
-            <button class="nav-item active" onclick="showPage('dashboard', this)">
-                <i class="fa-solid fa-chart-line"></i>
-                <span>Dashboard</span>
-            </button>
-
-            <button class="nav-item" onclick="showPage('pos', this)">
+        <div class="menu-title" data-nav-role="staff">STAFF</div>
+        <nav data-nav-role="staff">
+            <button class="nav-item" data-interface-page="pos" aria-label="POS" onclick="showPage('pos', this)">
                 <i class="fa-solid fa-cash-register"></i>
-                <span>New Order</span>
+                <span>POS</span>
             </button>
-
-            <button class="nav-item" onclick="showPage('orders', this)">
+            <button class="nav-item" data-interface-page="orders" aria-label="Orders" onclick="showPage('orders', this)">
                 <i class="fa-solid fa-receipt"></i>
                 <span>Orders</span>
             </button>
-
-            <button class="nav-item" onclick="showPage('kitchen', this)">
-                <i class="fa-solid fa-kitchen-set"></i>
-                <span>Kitchen</span>
-                <b id="kitchenNotification" class="notification">0</b>
-            </button>
-
-            <button class="nav-item" onclick="showPage('inventory', this)">
-                <i class="fa-solid fa-boxes-stacked"></i>
-                <span>Inventory</span>
-            </button>
-
-            <button class="nav-item" onclick="showPage('products', this)">
+            <button class="nav-item" data-interface-page="products" aria-label="Products" onclick="showPage('products', this)">
                 <i class="fa-solid fa-bowl-food"></i>
                 <span>Products</span>
             </button>
+        </nav>
 
-            <button class="nav-item" onclick="showPage('reports', this)">
+        <div class="menu-title" data-nav-role="admin">ADMIN</div>
+        <nav data-nav-role="admin">
+            <button class="nav-item" data-interface-page="dashboard" aria-label="Overview" onclick="showPage('dashboard', this)">
+                <i class="fa-solid fa-chart-line"></i>
+                <span>Overview</span>
+            </button>
+            <button class="nav-item" data-interface-page="reports" aria-label="Sales and Reports" onclick="showPage('reports', this)">
                 <i class="fa-solid fa-chart-column"></i>
                 <span>Sales & Reports</span>
             </button>
-
-        </nav>
-
-        <div class="menu-title">SYSTEM</div>
-
-        <nav>
-
-            <button class="nav-item" onclick="showPage('staff', this)">
-                <i class="fa-solid fa-users"></i>
-                <span>Staff</span>
+            <button class="nav-item" data-interface-page="inventory" aria-label="Inventory" onclick="showPage('inventory', this)">
+                <i class="fa-solid fa-boxes-stacked"></i>
+                <span>Inventory</span>
             </button>
-
-            <button class="nav-item" onclick="showPage('settings', this)">
+            <button class="nav-item" data-interface-page="staff" aria-label="Team" onclick="showPage('staff', this)">
+                <i class="fa-solid fa-users"></i>
+                <span>Team</span>
+            </button>
+            <button class="nav-item" data-interface-page="settings" aria-label="Settings" onclick="showPage('settings', this)">
                 <i class="fa-solid fa-gear"></i>
                 <span>Settings</span>
             </button>
+        </nav>
 
+        <div class="menu-title" data-nav-role="kitchen">KITCHEN</div>
+        <nav data-nav-role="kitchen">
+            <button class="nav-item" data-interface-page="kitchen" aria-label="Kitchen Board" onclick="showPage('kitchen', this)">
+                <i class="fa-solid fa-kitchen-set"></i>
+                <span>Kitchen Board</span>
+                <b id="kitchenNotification" class="notification">0</b>
+            </button>
         </nav>
 
         <div class="sidebar-bottom">
 
-            <div class="user-mini">
+            <label class="role-switcher" for="interfaceRoleSelect">
                 <div class="avatar">JD</div>
-
                 <div>
-                    <strong>Jane Doe</strong>
-                    <small>Administrator</small>
+                    <strong>Edwin's Lomi House</strong>
+                    <small>Switch workspace</small>
                 </div>
-
-                <i class="fa-solid fa-ellipsis"></i>
-            </div>
+                <select id="interfaceRoleSelect" aria-label="Switch interface" disabled>
+                    <option value="staff">Staff</option>
+                    <option value="admin">Admin</option>
+                    <option value="kitchen">Kitchen</option>
+                </select>
+            </label>
 
         </div>
 
@@ -195,20 +142,74 @@
                     </section>
                 </div>
 
-                <button class="profile profile-button" type="button" onclick="openAccountSwitcher()">
+                <button id="movementApprovalButton" class="icon-button movement-approval-button" type="button" aria-label="Staff movement approvals" aria-expanded="false" aria-controls="movementApprovalModal" hidden>
+                    <i class="fa-solid fa-user-clock"></i>
+                    <span id="movementApprovalCount" class="notification-badge hidden"></span>
+                </button>
+
+                <div class="profile profile-button" aria-label="Current interface">
                     <div class="avatar">JD</div>
 
                     <div>
-                        <strong>Jane Doe</strong>
-                        <small>Admin</small>
+                        <strong>Edwin's Lomi House</strong>
+                        <small>Staff</small>
                     </div>
-
-                    <i class="fa-solid fa-chevron-down"></i>
-                </button>
+                </div>
 
             </div>
 
         </header>
+
+        <section id="movementApprovalModal" class="movement-approval-modal hidden" role="dialog" aria-modal="true" aria-labelledby="movementApprovalTitle" aria-hidden="true">
+            <div class="movement-approval-dialog">
+                <div class="movement-approval-heading">
+                    <div>
+                        <h2 id="movementApprovalTitle">Staff Movement Approvals</h2>
+                        <p>Verify the staff member's original valid ID in person before approving. No ID images or face data are collected.</p>
+                    </div>
+                    <button id="closeMovementApprovalModal" class="icon-button" type="button" aria-label="Close movement approvals">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                <div class="card staff-movement-admin-card">
+                    <form id="movementAdminUnlockForm" class="movement-admin-unlock">
+                        <label for="movementAdminPin">Admin approval PIN</label>
+                        <input id="movementAdminPin" type="password" autocomplete="current-password" required>
+                        <button class="primary-btn" type="submit">Unlock Approvals</button>
+                        <button class="secondary-btn" id="lockMovementAdmin" type="button" hidden>Lock</button>
+                    </form>
+                    <p id="movementAdminMessage" class="movement-message" role="status" aria-live="polite"></p>
+
+                    <div id="movementAdminControls" hidden>
+                        <div class="movement-pin-setup">
+                            <h4>Set or Reset a Staff PIN</h4>
+                            <p>Staff PINs must be 8–12 digits. Only a salted password hash is stored.</p>
+                            <label for="movementPinStaff">Staff member</label>
+                            <select id="movementPinStaff"></select>
+                            <label for="movementStaffPin">New staff PIN</label>
+                            <input id="movementStaffPin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12">
+                            <button class="secondary-btn" id="saveMovementStaffPin" type="button">Save Staff PIN</button>
+                        </div>
+
+                        <h4>Pending Requests</h4>
+                        <div class="table-wrapper">
+                            <table>
+                                <thead><tr><th>Staff</th><th>Movement</th><th>Requested</th><th>In-person ID check</th><th>Decision</th></tr></thead>
+                                <tbody id="staffMovementRequestsBody"></tbody>
+                            </table>
+                        </div>
+
+                        <h4>Recent Movement Audit</h4>
+                        <div class="table-wrapper">
+                            <table>
+                                <thead><tr><th>Time</th><th>Staff</th><th>Movement</th><th>Action</th><th>Performed By</th><th>Result / ID check</th></tr></thead>
+                                <tbody id="staffMovementAuditBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
 
 
         <!-- ================================================= -->
@@ -245,7 +246,7 @@
 
                     <div class="stat-info">
                         <span>Total Orders</span>
-                        <h2 id="totalOrdersCount">87</h2>
+                        <h2 id="totalOrdersCount">0</h2>
                         <small id="dashboardOrdersChange">
                             <i class="fa-solid fa-arrow-up"></i>
                             No data yet
@@ -296,10 +297,10 @@
 
                         <div>
                             <h3>Sales Overview</h3>
-                            <p>Sales performance for this week</p>
+                            <p id="dashboardSalesSubtitle">Sales performance for this week</p>
                         </div>
 
-                        <select>
+                        <select id="dashboardPeriod" aria-label="Sales chart period">
                             <option>This Week</option>
                             <option>This Month</option>
                             <option>This Year</option>
@@ -320,44 +321,7 @@
 
                         <div class="chart-area">
 
-                            <div id="dashboardSalesBars" class="bars">
-
-                                <div class="bar-container">
-                                    <div class="bar" style="height:45%"></div>
-                                    <span>Mon</span>
-                                </div>
-
-                                <div class="bar-container">
-                                    <div class="bar" style="height:65%"></div>
-                                    <span>Tue</span>
-                                </div>
-
-                                <div class="bar-container">
-                                    <div class="bar" style="height:52%"></div>
-                                    <span>Wed</span>
-                                </div>
-
-                                <div class="bar-container">
-                                    <div class="bar" style="height:80%"></div>
-                                    <span>Thu</span>
-                                </div>
-
-                                <div class="bar-container">
-                                    <div class="bar" style="height:70%"></div>
-                                    <span>Fri</span>
-                                </div>
-
-                                <div class="bar-container">
-                                    <div class="bar today" style="height:90%"></div>
-                                    <span>Sat</span>
-                                </div>
-
-                                <div class="bar-container">
-                                    <div class="bar" style="height:60%"></div>
-                                    <span>Sun</span>
-                                </div>
-
-                            </div>
+                            <div id="dashboardSalesBars" class="bars"></div>
 
                         </div>
 
@@ -376,7 +340,7 @@
                             <p>Today's best sellers</p>
                         </div>
 
-                        <button class="text-button">View All</button>
+                        <button class="text-button" type="button" onclick="showPage('reports')">View All</button>
 
                     </div>
 
@@ -400,7 +364,7 @@
                         <p>Latest transactions</p>
                     </div>
 
-                    <button class="text-button" onclick="showPage('orders')">
+                    <button class="text-button" type="button" onclick="showPage('reports')">
                         View All
                     </button>
 
@@ -437,6 +401,31 @@
         <!-- ================================================= -->
 
         <section id="pos" class="page">
+
+            <div class="card staff-movement-request-card">
+                <div class="card-header">
+                    <div>
+                        <h3>Staff Entry / Exit Request</h3>
+                        <p>Requests require an admin decision and an in-person ID check. ID images are not stored.</p>
+                    </div>
+                </div>
+                <div class="staff-movement-request-form">
+                    <label>Staff member
+                        <select id="staffMovementStaff"></select>
+                    </label>
+                    <label>Movement
+                        <select id="staffMovementType">
+                            <option value="entry">Enter / Clock In</option>
+                            <option value="exit">Leave / Clock Out</option>
+                        </select>
+                    </label>
+                    <label>Personal PIN
+                        <input id="staffMovementPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12">
+                    </label>
+                    <button class="primary-btn" id="requestStaffMovement" type="button">Request Approval</button>
+                </div>
+                <p id="staffMovementMessage" class="movement-message" role="status" aria-live="polite"></p>
+            </div>
 
             <div class="pos-layout">
 
@@ -499,11 +488,8 @@
 
                         <button class="category active">All</button>
                         <button class="category">Lomi</button>
-                        <button class="category">Canton Bihon</button>
-                        <button class="category">Sizzling With Rice</button>
                         <button class="category">Silog</button>
                         <button class="category">Guisado</button>
-                        <button class="category">Pulutan</button>
                         <button class="category">Chami</button>
                         <button class="category">Add Ons</button>
                         <button class="category">Drinks</button>
@@ -592,14 +578,18 @@
 
                 <div class="search-box">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="text" placeholder="Search order...">
+                    <input id="orderSearch" type="search" placeholder="Search order..." aria-label="Search orders">
                 </div>
 
                 <select class="filter">
                     <option>All Orders</option>
                     <option>New</option>
-                    <option>Completed</option>
                     <option>Preparing</option>
+                    <option>Ready for Pickup</option>
+                    <option>Ready for Dispatch</option>
+                    <option>Out for Delivery</option>
+                    <option>Completed</option>
+                    <option>Delivered</option>
                     <option>Cancelled</option>
                 </select>
 
@@ -648,49 +638,7 @@
                             </tr>
                         </thead>
 
-                        <tbody id="ordersTableBody">
-
-                            <tr>
-                                <td><strong>#1025</strong></td>
-                                <td>Dine-in</td>
-                                <td>Table 5</td>
-                                <td>Lomi Regular, Coke Mismo, Fried Rice</td>
-                                <td>₱370.00</td>
-                                <td><span class="status completed">Completed</span></td>
-                                <td><button class="small-btn orders-view-btn" type="button">View</button></td>
-                            </tr>
-
-                            <tr>
-                                <td><strong>#1024</strong></td>
-                                <td>Dine-in</td>
-                                <td>Table 2</td>
-                                <td>Lomi Special, Sprite</td>
-                                <td>₱280.00</td>
-                                <td><span class="status preparing">Preparing</span></td>
-                                <td><button class="small-btn orders-view-btn" type="button">View</button></td>
-                            </tr>
-
-                            <tr>
-                                <td><strong>#1023</strong></td>
-                                <td>Takeout</td>
-                                <td>—</td>
-                                <td>Chami Tamis Anghang, Plain Rice</td>
-                                <td>₱520.00</td>
-                                <td><span class="status completed">Completed</span></td>
-                                <td><button class="small-btn orders-view-btn" type="button">View</button></td>
-                            </tr>
-
-                            <tr>
-                                <td><strong>#1022</strong></td>
-                                <td>Delivery</td>
-                                <td>—</td>
-                                <td>Sizzling Chicken, Coke Kasalo</td>
-                                <td>₱240.00</td>
-                                <td><span class="status cancelled">Cancelled</span></td>
-                                <td><button class="small-btn orders-view-btn" type="button">View</button></td>
-                            </tr>
-
-                        </tbody>
+                        <tbody id="ordersTableBody"></tbody>
 
                     </table>
 
@@ -718,146 +666,21 @@
 
 
             <div class="kitchen-columns">
-
-                    <div class="kitchen-column">
-
-                    <div class="column-title new">
-                        <span>NEW ORDERS</span>
-                        <b id="newKitchenCount">0</b>
-                    </div>
-
-
-                    <div id="newKitchenOrders">
-
-                    <div class="kitchen-card" data-order-id="#1026">
-
-                        <div class="kitchen-card-header">
-                            <div>
-                                <strong>#1026</strong>
-                                <span>Table 3</span>
-                            </div>
-
-                            <small>2 min ago</small>
-                        </div>
-
-                        <div class="kitchen-items">
-                            <p><b>2×</b> Lomi Regular</p>
-                            <p><b>1×</b> Coke Mismo</p>
-                            <p><b>1×</b> Fried Rice</p>
-                        </div>
-
-                        <div class="special">
-                            <i class="fa-solid fa-note-sticky"></i>
-                            No onions
-                        </div>
-
-                        <button class="accept-btn">
-                            Accept Order
-                        </button>
-
-                    </div>
-
-
-                    <div class="kitchen-card" data-order-id="#1027">
-
-                        <div class="kitchen-card-header">
-                            <div>
-                                <strong>#1027</strong>
-                                <span>Table 7</span>
-                            </div>
-
-                            <small>4 min ago</small>
-                        </div>
-
-                        <div class="kitchen-items">
-                            <p><b>1×</b> Burger</p>
-                            <p><b>2×</b> Sprite</p>
-                        </div>
-
-                        <button class="accept-btn">
-                            Accept Order
-                        </button>
-
-                    </div>
-
-                    </div>
-
-                </div>
-
-
-                <div class="kitchen-column">
-
+                <section class="kitchen-column" aria-labelledby="preparingTitle">
                     <div class="column-title preparing-title">
-                        <span>PREPARING</span>
+                        <span id="preparingTitle">PREPARING</span>
                         <b id="preparingKitchenCount">0</b>
                     </div>
-
                     <div id="preparingKitchenOrders"></div>
+                </section>
 
-
-                    <div class="kitchen-card" data-order-id="#1024">
-
-                        <div class="kitchen-card-header">
-                            <div>
-                                <strong>#1024</strong>
-                                <span>Table 2</span>
-                            </div>
-
-                            <small>8 min</small>
-                        </div>
-
-                        <div class="kitchen-items">
-                            <p><b>2×</b> Lomi Regular</p>
-                            <p><b>1×</b> Plain Rice</p>
-                        </div>
-
-                        <div class="progress">
-                            <div></div>
-                        </div>
-
-                        <button class="ready-btn">
-                            Mark as Ready
-                        </button>
-
-                    </div>
-
-                </div>
-
-
-                <div class="kitchen-column">
-
+                <section class="kitchen-column" aria-labelledby="servingTitle">
                     <div class="column-title ready-title">
-                        <span>READY</span>
-                        <b id="readyKitchenCount">0</b>
+                        <span id="servingTitle">NOW SERVING</span>
+                        <b id="servingKitchenCount">0</b>
                     </div>
-
-                    <div id="readyKitchenOrders"></div>
-
-
-                    <div class="kitchen-card" data-order-id="#1021">
-
-                        <div class="kitchen-card-header">
-                            <div>
-                                <strong>#1021</strong>
-                                <span>Table 4</span>
-                            </div>
-
-                            <small>12 min</small>
-                        </div>
-
-                        <div class="kitchen-items">
-                            <p><b>1×</b> Sizzling Chicken</p>
-                            <p><b>1×</b> Burger</p>
-                        </div>
-
-                        <button class="served-btn">
-                            Mark as Served
-                        </button>
-
-                    </div>
-
-                </div>
-
+                    <div id="servingKitchenOrders"></div>
+                </section>
             </div>
 
         </section>
@@ -875,7 +698,7 @@
                     <i class="fa-solid fa-box"></i>
                     <div>
                         <span>Total Items</span>
-                        <strong id="inventoryTotalItems">42</strong>
+                        <strong id="inventoryTotalItems">0</strong>
                     </div>
                 </div>
 
@@ -883,7 +706,7 @@
                     <i class="fa-solid fa-triangle-exclamation"></i>
                     <div>
                         <span>Low Stock</span>
-                        <strong>5</strong>
+                        <strong id="inventoryLowStockCount">0</strong>
                     </div>
                 </div>
 
@@ -891,7 +714,7 @@
                     <i class="fa-solid fa-circle-xmark"></i>
                     <div>
                         <span>Out of Stock</span>
-                        <strong>2</strong>
+                        <strong id="inventoryOutOfStockCount">0</strong>
                     </div>
                 </div>
 
@@ -945,6 +768,67 @@
 
                 </div>
 
+            </div>
+
+            <div class="card inventory-movements-card">
+                <div class="card-header">
+                    <div>
+                        <h3>Recent Inventory Movements</h3>
+                        <p>Stock increases and reductions are recorded automatically.</p>
+                    </div>
+                </div>
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Ingredient</th>
+                                <th>Change</th>
+                                <th>Previous Stock</th>
+                                <th>New Stock</th>
+                                <th>Order</th>
+                                <th>Staff</th>
+                                <th>Reason</th>
+                                <th>Recorded</th>
+                            </tr>
+                        </thead>
+                        <tbody id="inventoryMovementsBody">
+                            <tr><td colspan="8" class="empty-order">No inventory movements yet.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card prep-batch-card">
+                <div class="card-header">
+                    <div>
+                        <h3>Record Prepared Stock Batch</h3>
+                        <p>Deduct the raw ingredients actually used and add the measured prepared yield.</p>
+                    </div>
+                </div>
+                <form id="prepBatchForm" class="prep-batch-form">
+                    <label>Prepared item
+                        <select id="prepBatchOutput" required></select>
+                    </label>
+                    <label>Prepared quantity
+                        <div class="prep-quantity-field">
+                            <input id="prepBatchOutputQuantity" type="number" min="0.000001" step="any" required>
+                            <span id="prepBatchOutputUnit"></span>
+                        </div>
+                    </label>
+                    <label>Staff member
+                        <select id="prepBatchStaff" required></select>
+                    </label>
+                    <div class="prep-batch-input-heading">
+                        <strong>Raw ingredients used</strong>
+                        <button class="secondary-btn" id="addPrepBatchInput" type="button">Add Ingredient</button>
+                    </div>
+                    <div id="prepBatchInputs" class="prep-batch-inputs"></div>
+                    <label>Notes
+                        <input id="prepBatchNotes" type="text" maxlength="300" placeholder="Optional batch notes">
+                    </label>
+                    <p id="prepBatchMessage" class="movement-message" role="status" aria-live="polite"></p>
+                    <button class="primary-btn" id="submitPrepBatch" type="submit">Record Prep Batch</button>
+                </form>
             </div>
 
         </section>
@@ -1006,6 +890,7 @@
                     </table>
                 </div>
             </div>
+
         </section>
 
         <!-- ================================================= -->
@@ -1149,11 +1034,12 @@
             <div class="report-header">
 
                 <div class="report-filter">
-                    <select>
-                        <option>Today</option>
-                        <option>This Week</option>
-                        <option>This Month</option>
-                        <option>This Year</option>
+                    <select id="reportPeriod" aria-label="Sales report period">
+                        <option value="Today">Today</option>
+                        <option value="This Week">This Week</option>
+                        <option value="This Month">This Month</option>
+                        <option value="This Year">This Year</option>
+                        <option value="All">All Time</option>
                     </select>
 
                     <button id="exportSalesReport" class="primary-btn" type="button">
@@ -1334,20 +1220,6 @@
     </div>
 </div>
 
-<div id="accountSwitcherModal" class="payment-modal hidden" aria-hidden="true">
-    <div class="payment-modal-content account-switcher-content" role="dialog" aria-modal="true" aria-labelledby="accountSwitcherTitle">
-        <div class="payment-modal-header">
-            <h3 id="accountSwitcherTitle">Switch Account</h3>
-            <button class="close-payment" aria-label="Close account switcher" onclick="closeAccountSwitcher()">
-                <i class="fa-solid fa-xmark"></i>
-            </button>
-        </div>
-        <p class="account-switcher-help">Choose an active cashier or administrator account.</p>
-        <div id="accountOptions" class="account-options"></div>
-        <button class="secondary-btn auth-sign-out" type="button" onclick="signOut()">Sign Out</button>
-    </div>
-</div>
-
 <div id="settingsSavedToast" class="settings-toast hidden" role="status" aria-live="polite">
     <i class="fa-solid fa-circle-check"></i>
     Settings saved successfully
@@ -1361,6 +1233,10 @@
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
+
+        <label class="payment-staff-select" for="confirmingStaff">Staff member completing this order
+            <select id="confirmingStaff" required></select>
+        </label>
 
         <div class="payment-options">
             <button class="payment-option active" type="button" data-payment="Cash">
@@ -1380,7 +1256,7 @@
 
         <div class="payment-modal-actions">
             <button class="secondary-btn" type="button" onclick="closePaymentModal()">Cancel</button>
-            <button class="primary-btn" type="button" id="confirmPaymentBtn">Confirm Payment</button>
+            <button class="primary-btn" type="button" id="confirmPaymentBtn">Confirm Order & Payment</button>
         </div>
     </div>
 </div>
@@ -1413,6 +1289,7 @@
         </div>
         <div id="orderViewContent" class="order-view-details"></div>
         <div class="payment-modal-actions">
+            <button class="secondary-btn" id="editOrderButton" type="button" hidden>Edit Order</button>
             <button class="primary-btn" type="button" onclick="closeOrderView()">Close</button>
         </div>
     </div>
@@ -1440,11 +1317,8 @@
                 Category
                 <select id="productCategoryInput">
                     <option>Lomi</option>
-                    <option>Canton Bihon</option>
-                    <option>Sizzling With Rice</option>
                     <option>Silog</option>
                     <option>Guisado</option>
-                    <option>Pulutan</option>
                     <option>Chami</option>
                     <option>Add Ons</option>
                     <option>Drinks</option>
@@ -1460,8 +1334,8 @@
             </label>
             <label>
                 Ingredients per serving
-                <textarea id="productRecipeInput" rows="5" placeholder="Lomi Noodles: 0.15&#10;Eggs: 1"></textarea>
-                <small class="product-recipe-help">Enter one ingredient per line as name: amount. Use the same unit shown in Inventory. Recipes are required for automatic stock deduction.</small>
+                <textarea id="productRecipeInput" rows="5" placeholder="Fresh lomi noodles: 120 g&#10;Prepared stock: 300 mL&#10;Eggs: 1 pcs"></textarea>
+                <small class="product-recipe-help">Enter one ingredient per line as name: amount unit. Use g/kg, mL/L, or pcs; compatible units are converted automatically. Recipes are required for automatic stock deduction.</small>
             </label>
             <label class="product-availability-toggle">
                 <span>Available for new orders</span>
@@ -1476,8 +1350,6 @@
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="supabase-config.js"></script>
 <script src="backend.js"></script>
 <script src="script.js"></script>
 <script src="auth.js"></script>

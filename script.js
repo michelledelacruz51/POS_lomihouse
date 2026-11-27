@@ -14,31 +14,36 @@ dateElement.textContent = today.toLocaleDateString("en-US", {
 /* ================= PAGE NAVIGATION ================= */
 
 function showPage(pageId, clickedButton = null) {
+    const activeInterface = document.body.dataset.interface;
+    const interfacePages = {
+        staff: ["pos", "orders", "products"],
+        admin: ["dashboard", "reports", "inventory", "staff", "settings"],
+        kitchen: ["kitchen"]
+    };
 
-    // Hide all pages
-    const pages = document.querySelectorAll(".page");
+    if (activeInterface && !interfacePages[activeInterface]?.includes(pageId)) {
+        return;
+    }
 
-    pages.forEach(page => {
-        page.classList.remove("active-page");
+    document.querySelectorAll("[data-nav-role]").forEach(section => {
+        section.hidden = section.dataset.navRole !== activeInterface;
     });
 
-    // Show selected page
+    document.querySelectorAll(".page").forEach(page => {
+        page.classList.remove("active-page");
+    });
     const selectedPage = document.getElementById(pageId);
-
     if (selectedPage) {
         selectedPage.classList.add("active-page");
     }
 
-    // Remove active from sidebar
-    const navItems = document.querySelectorAll(".nav-item");
-
-    navItems.forEach(item => {
+    document.querySelectorAll(".nav-item").forEach(item => {
         item.classList.remove("active");
     });
-
-    // Add active to clicked button
-    if (clickedButton) {
-        clickedButton.classList.add("active");
+    const activeNavButton = clickedButton ||
+        document.querySelector(`[data-interface-page="${pageId}"]`);
+    if (activeNavButton) {
+        activeNavButton.classList.add("active");
     }
 
     // Page titles
@@ -59,8 +64,8 @@ function showPage(pageId, clickedButton = null) {
         ],
 
         kitchen: [
-            "Kitchen Display",
-            "Manage orders being prepared in the kitchen."
+            "Kitchen Board",
+            "Move orders from Preparing to Now Serving."
         ],
 
         inventory: [
@@ -81,6 +86,11 @@ function showPage(pageId, clickedButton = null) {
         settings: [
             "POS Settings",
             "Configure your restaurant operations and preferences."
+        ],
+
+        staff: [
+            "Team",
+            "Manage restaurant staff."
         ]
     };
 
@@ -93,6 +103,10 @@ function showPage(pageId, clickedButton = null) {
             titles[pageId][1];
     }
 
+    if (pageId === "products") {
+        restoreProductEditorDraft();
+    }
+
     window.scrollTo({
         top: 0,
         behavior: "smooth"
@@ -103,85 +117,35 @@ function showPage(pageId, clickedButton = null) {
 /* ================= POS ORDER ================= */
 
 let cart = [];
+let editingConfirmedOrder = null;
+let orderBeingViewed = null;
 const savedOrderNumber = Number.parseInt(readStoredData("foodHubNextOrderNumber"), 10);
 
 let nextOrderNumber = Number.isInteger(savedOrderNumber) && savedOrderNumber >= 1029 ? savedOrderNumber : 1029;
+let orderConfirmationInProgress = false;
 let selectedPaymentMethod = "Cash";
 let selectedDeliveryChannel = "Grab";
 const pendingKitchenOrders = {};
 const productAvailability = {};
-const removedProductNames = new Set(["chicken rice", "classic burger", "allen", "french fries", "iced tea", "spaghetti", "chicken wings"]);
+const removedProductCategories = new Set([
+    "canton bihon",
+    "sizzling with rice",
+    "pulutan"
+]);
+const productEditorDraftKey = "foodHubProductEditorDraft";
 const defaultProductImages = {
     "Lomi": "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=700&q=85",
-    "Canton Bihon": "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=700&q=85",
-    "Sizzling With Rice": "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=700&q=85",
     "Silog": "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=700&q=85",
     "Guisado": "https://images.unsplash.com/photo-1515003197210-e0cd71810b5f?auto=format&fit=crop&w=700&q=85",
-    "Pulutan": "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=700&q=85",
     "Chami": "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=700&q=85",
     "Add Ons": "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=700&q=85",
     "Drinks": "https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=700&q=85"
 };
-const defaultProducts = [
-    { name: "Lomi Regular", price: 75, category: "Lomi", description: "Classic lomi noodles" },
-    { name: "Lomi Special", price: 90, category: "Lomi", description: "Special lomi noodles" },
-    { name: "Lomi Jumbo", price: 100, category: "Lomi", description: "Jumbo serving of lomi" },
-    { name: "Lomi Overload", price: 130, category: "Lomi", description: "Loaded lomi noodles" },
-    { name: "Canton Bihon Regular", price: 85, category: "Canton Bihon", description: "Classic canton bihon" },
-    { name: "Canton Bihon with Chicken", price: 135, category: "Canton Bihon", description: "Canton bihon with chicken" },
-    { name: "Canton Bihon with Liempo", price: 135, category: "Canton Bihon", description: "Canton bihon with liempo" },
-    { name: "Canton Bihon with Lechon Kawali", price: 145, category: "Canton Bihon", description: "Canton bihon with lechon kawali" },
-    { name: "Sizzling Sausage", price: 0, category: "Sizzling With Rice", description: "Sizzling sausage with rice" },
-    { name: "Sizzling Liempo", price: 0, category: "Sizzling With Rice", description: "Sizzling liempo with rice" },
-    { name: "Sizzling Chicken", price: 0, category: "Sizzling With Rice", description: "Sizzling chicken with rice" },
-    { name: "Sizzling Lechon Kawali", price: 0, category: "Sizzling With Rice", description: "Sizzling lechon kawali with rice" },
-    { name: "Sizzling Sisig with Egg", price: 0, category: "Sizzling With Rice", description: "Sizzling sisig with egg and rice" },
-    { name: "Hotdog Silog", price: 80, category: "Silog", description: "Hotdog with garlic rice and egg" },
-    { name: "Tocilog", price: 80, category: "Silog", description: "Tocino with garlic rice and egg" },
-    { name: "Longsilog", price: 80, category: "Silog", description: "Longganisa with garlic rice and egg" },
-    { name: "Sausage Silog", price: 100, category: "Silog", description: "Sausage with garlic rice and egg" },
-    { name: "Bangsilog", price: 100, category: "Silog", description: "Bangus with garlic rice and egg" },
-    { name: "Tapsilog", price: 0, category: "Silog", description: "Beef tapa with garlic rice and egg" },
-    { name: "Chicksilog", price: 0, category: "Silog", description: "Chicken with garlic rice and egg" },
-    { name: "Liempo Silog", price: 0, category: "Silog", description: "Liempo with garlic rice and egg" },
-    { name: "Porkchop Silog", price: 0, category: "Silog", description: "Porkchop with garlic rice and egg" },
-    { name: "Guisado Regular", price: 0, category: "Guisado", description: "Classic guisado" },
-    { name: "Guisado with Chicken", price: 0, category: "Guisado", description: "Guisado with chicken" },
-    { name: "Guisado with Liempo", price: 0, category: "Guisado", description: "Guisado with liempo" },
-    { name: "Guisado with Lechon Kawali", price: 0, category: "Guisado", description: "Guisado with lechon kawali" },
-    { name: "Chicharon Regular", price: 0, category: "Pulutan", description: "Crispy chicharon" },
-    { name: "Sizzling Hotdog", price: 0, category: "Pulutan", description: "Sizzling hotdog" },
-    { name: "Sizzling Sisig", price: 0, category: "Pulutan", description: "Sizzling sisig" },
-    { name: "Sizzling Lechon Kawali (Pulutan)", price: 0, category: "Pulutan", description: "Sizzling lechon kawali" },
-    { name: "Chami Tamis Anghang", price: 0, category: "Chami", description: "Sweet and spicy chami" },
-    { name: "Chami with Chicken", price: 0, category: "Chami", description: "Chami with chicken" },
-    { name: "Chami with Liempo", price: 0, category: "Chami", description: "Chami with liempo" },
-    { name: "Chami with Lechon Kawali", price: 0, category: "Chami", description: "Chami with lechon kawali" },
-    { name: "Fried Rice", price: 0, category: "Add Ons", description: "Flavorful fried rice" },
-    { name: "Plain Rice", price: 0, category: "Add Ons", description: "Steamed plain rice" },
-    { name: "Egg", price: 0, category: "Add Ons", description: "Fresh egg" },
-    { name: "Double Toppings", price: 0, category: "Add Ons", description: "Double serving of toppings" },
-    { name: "Coke Mismo", price: 0, category: "Drinks", description: "Coke mismo" },
-    { name: "Sprite", price: 0, category: "Drinks", description: "Refreshing Sprite" },
-    { name: "Mountain Dew", price: 0, category: "Drinks", description: "Refreshing Mountain Dew" },
-    { name: "Royal", price: 0, category: "Drinks", description: "Refreshing Royal" },
-    { name: "Bottled Water", price: 0, category: "Drinks", description: "Chilled bottled water" },
-    { name: "Coke Kasalo", price: 0, category: "Drinks", description: "Coke Kasalo" }
-];
 const productImages = {
     "Lomi Regular": "image/regular.png",
     "Lomi Special": "image/special.png",
     "Lomi Jumbo": "image/jumbo.png",
     "Lomi Overload": "image/overload.png",
-    "Canton Bihon Regular": "PASTE_IMAGE_URL_HERE",
-    "Canton Bihon with Chicken": "PASTE_IMAGE_URL_HERE",
-    "Canton Bihon with Liempo": "PASTE_IMAGE_URL_HERE",
-    "Canton Bihon with Lechon Kawali": "PASTE_IMAGE_URL_HERE",
-    "Sizzling Sausage": "PASTE_IMAGE_URL_HERE",
-    "Sizzling Liempo": "PASTE_IMAGE_URL_HERE",
-    "Sizzling Chicken": "PASTE_IMAGE_URL_HERE",
-    "Sizzling Lechon Kawali": "PASTE_IMAGE_URL_HERE",
-    "Sizzling Sisig with Egg": "PASTE_IMAGE_URL_HERE",
     "Hotdog Silog": "image/hotdog.png",
     "Tocilog": "image/tocilog.png",
     "Longsilog": "image/longsilog.png",
@@ -195,10 +159,6 @@ const productImages = {
     "Guisado with Chicken": "PASTE_IMAGE_URL_HERE",
     "Guisado with Liempo": "PASTE_IMAGE_URL_HERE",
     "Guisado with Lechon Kawali": "PASTE_IMAGE_URL_HERE",
-    "Chicharon Regular": "PASTE_IMAGE_URL_HERE",
-    "Sizzling Hotdog": "PASTE_IMAGE_URL_HERE",
-    "Sizzling Sisig": "PASTE_IMAGE_URL_HERE",
-    "Sizzling Lechon Kawali (Pulutan)": "PASTE_IMAGE_URL_HERE",
     "Chami Tamis Anghang": "image/tamisanghang.png",
     "Chami with Chicken": "PASTE_IMAGE_URL_HERE",
     "Chami with Liempo": "PASTE_IMAGE_URL_HERE",
@@ -214,42 +174,11 @@ const productImages = {
     "Bottled Water": "image/water.webp",
     "Coke Kasalo": "PASTE_IMAGE_URL_HERE"
 };
-const defaultInventoryIngredients = [
-    { name: "Lomi Noodles", category: "Noodles", stock: 45, unit: "kg", reorderLevel: 15 },
-    { name: "Canton Noodles", category: "Noodles", stock: 35, unit: "kg", reorderLevel: 12 },
-    { name: "Bihon Noodles", category: "Noodles", stock: 30, unit: "kg", reorderLevel: 10 },
-    { name: "Rice", category: "Grains", stock: 180, unit: "kg", reorderLevel: 60 },
-    { name: "Chicken", category: "Meat", stock: 90, unit: "kg", reorderLevel: 30 },
-    { name: "Liempo", category: "Meat", stock: 75, unit: "kg", reorderLevel: 25 },
-    { name: "Lechon Kawali", category: "Meat", stock: 65, unit: "kg", reorderLevel: 22 },
-    { name: "Porkchop", category: "Meat", stock: 45, unit: "kg", reorderLevel: 15 },
-    { name: "Beef Tapa", category: "Meat", stock: 35, unit: "kg", reorderLevel: 12 },
-    { name: "Sausage", category: "Meat", stock: 900, unit: "pieces", reorderLevel: 300 },
-    { name: "Hotdog", category: "Meat", stock: 900, unit: "pieces", reorderLevel: 300 },
-    { name: "Longganisa", category: "Meat", stock: 600, unit: "pieces", reorderLevel: 200 },
-    { name: "Tocino", category: "Meat", stock: 35, unit: "kg", reorderLevel: 12 },
-    { name: "Bangus", category: "Seafood", stock: 35, unit: "kg", reorderLevel: 12 },
-    { name: "Sisig", category: "Meat", stock: 35, unit: "kg", reorderLevel: 12 },
-    { name: "Chicharon", category: "Pulutan", stock: 25, unit: "kg", reorderLevel: 8 },
-    { name: "Eggs", category: "Dairy", stock: 1500, unit: "pieces", reorderLevel: 500 },
-    { name: "Cooking Oil", category: "Supplies", stock: 60, unit: "liter", reorderLevel: 20 },
-    { name: "Garlic", category: "Seasonings", stock: 20, unit: "kg", reorderLevel: 7 },
-    { name: "Onion", category: "Seasonings", stock: 25, unit: "kg", reorderLevel: 8 },
-    { name: "Soy Sauce", category: "Sauces", stock: 30, unit: "liter", reorderLevel: 10 },
-    { name: "Oyster Sauce", category: "Sauces", stock: 25, unit: "liter", reorderLevel: 8 },
-    { name: "Vinegar", category: "Sauces", stock: 25, unit: "liter", reorderLevel: 8 },
-    { name: "Seasoning", category: "Seasonings", stock: 15, unit: "kg", reorderLevel: 5 },
-    { name: "Chili", category: "Seasonings", stock: 10, unit: "kg", reorderLevel: 3 },
-    { name: "Coke Mismo", category: "Drinks", stock: 900, unit: "bottles", reorderLevel: 300 },
-    { name: "Sprite", category: "Drinks", stock: 600, unit: "bottles", reorderLevel: 200 },
-    { name: "Mountain Dew", category: "Drinks", stock: 600, unit: "bottles", reorderLevel: 200 },
-    { name: "Royal", category: "Drinks", stock: 600, unit: "bottles", reorderLevel: 200 },
-    { name: "Bottled Water", category: "Drinks", stock: 900, unit: "bottles", reorderLevel: 300 },
-    { name: "Coke Kasalo", category: "Drinks", stock: 300, unit: "bottles", reorderLevel: 100 }
-];
 let editingProductCard = null;
 let editingProductImage = "";
 let editingProductImagePromise = Promise.resolve("");
+let productSaveInProgress = false;
+let pendingProductSyncTask = null;
 let editingInventoryRow = null;
 
 function getDefaultProductImage(category) {
@@ -287,8 +216,10 @@ function readStoredData(key) {
 function writeStoredData(key, value) {
     try {
         localStorage.setItem(key, JSON.stringify(value));
+        return true;
     } catch {
         console.error(`Unable to cache ${key} in this browser.`);
+        return false;
     }
 }
 
@@ -359,12 +290,16 @@ function getStaffData() {
 }
 
 function getActiveAccount() {
-    return readStoredData("foodHubActiveAccount") || { name: "Jane Doe", role: "Administrator", initials: "JD" };
+    return readStoredData("foodHubActiveAccount") || {
+        name: "Edwin's Lomi House",
+        role: "Choose interface",
+        initials: "EL"
+    };
 }
 
 function updateVisibleAccount() {
     const account = getActiveAccount();
-    const profiles = document.querySelectorAll(".profile-button, .user-mini");
+    const profiles = document.querySelectorAll(".profile-button, .user-mini, .role-switcher");
 
     profiles.forEach(profile => {
         const name = profile.querySelector("strong");
@@ -375,42 +310,6 @@ function updateVisibleAccount() {
         if (role) role.textContent = account.role;
         if (avatar) avatar.textContent = account.initials || account.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase();
     });
-}
-
-function openAccountSwitcher() {
-    const accountOptions = document.getElementById("accountOptions");
-    const activeAccount = getActiveAccount();
-    const accounts = [
-        { name: "Jane Doe", role: "Administrator", initials: "JD", active: true },
-        ...getStaffData().filter(member => member.active)
-    ];
-
-    accountOptions.innerHTML = accounts.map(account => {
-        const initials = account.initials || account.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase();
-        const selected = account.name === activeAccount.name && account.role === activeAccount.role;
-
-        return `
-            <button class="account-option${selected ? " active" : ""}" type="button" onclick='switchAccount(${JSON.stringify({ name: account.name, role: account.role, initials })})'>
-                <span class="avatar">${initials}</span>
-                <span><strong>${account.name}</strong><small>${account.role}</small></span>
-                ${selected ? '<i class="fa-solid fa-check"></i>' : ''}
-            </button>
-        `;
-    }).join("");
-
-    const modal = document.getElementById("accountSwitcherModal");
-    modal.classList.remove("hidden");
-    modal.setAttribute("aria-hidden", "false");
-}
-
-function closeAccountSwitcher() {
-    document.getElementById("accountSwitcherModal")?.classList.add("hidden");
-}
-
-function switchAccount(account) {
-    writeStoredData("foodHubActiveAccount", account);
-    updateVisibleAccount();
-    closeAccountSwitcher();
 }
 
 function renderStaff() {
@@ -426,10 +325,12 @@ function renderStaff() {
             <td><strong>${member.name}</strong></td>
             <td>${member.role}</td>
             <td>${member.contact || "—"}</td>
-            <td><span class="status ${member.active ? "completed" : "cancelled"}">${member.active ? "Active" : "Inactive"}</span></td>
+            <td><span class="status ${member.active !== false ? "completed" : "cancelled"}">${member.active !== false ? "Active" : "Inactive"}</span></td>
             <td><button class="small-btn" type="button" onclick="removeStaffMember(${index})">Remove</button></td>
         </tr>
     `).join("") : `<tr><td colspan="5">No staff added yet.</td></tr>`;
+
+    updateStaffMovementOptions();
 }
 
 function openStaffEditor() {
@@ -444,7 +345,7 @@ function closeStaffEditor() {
     document.getElementById("staffEditorModal")?.classList.add("hidden");
 }
 
-function saveStaffMember() {
+async function saveStaffMember() {
     const name = document.getElementById("staffNameInput").value.trim();
     const role = document.getElementById("staffRoleInput").value.trim();
     const contact = document.getElementById("staffContactInput").value.trim();
@@ -459,7 +360,7 @@ function saveStaffMember() {
     const member = { name, role, contact, email: contact, active };
     staff.push(member);
     writeStoredData("foodHubStaff", staff);
-    void syncStaffMemberToBackend(member);
+    await syncStaffMemberToBackend(member);
     renderStaff();
     closeStaffEditor();
 }
@@ -491,7 +392,30 @@ let backendProducts = [];
 let backendInventory = [];
 let backendOrders = [];
 let backendKitchenOrders = [];
+let movementAdminPin = "";
+const movementStatusSessionKey = "foodHubMovementStatusToken";
+let movementStatusToken = "";
+try {
+    movementStatusToken = sessionStorage.getItem(movementStatusSessionKey) || "";
+} catch (error) {
+    console.warn("Could not restore movement status token for this tab:", error);
+}
+let movementStatusPollInterval = null;
+let movementStatusPollInProgress = false;
 const orderSyncTasks = new Map();
+
+function storeMovementStatusToken(token) {
+    movementStatusToken = token;
+    try {
+        if (token) {
+            sessionStorage.setItem(movementStatusSessionKey, token);
+        } else {
+            sessionStorage.removeItem(movementStatusSessionKey);
+        }
+    } catch (error) {
+        console.warn("Could not retain movement status token for this tab:", error);
+    }
+}
 
 function backendReady() {
     return Boolean(window.posBackend?.getProducts && window.posBackend?.getOrders);
@@ -504,7 +428,8 @@ async function syncStaffMemberToBackend(member) {
         const payload = {
             name: member.name,
             role: member.role,
-            email: member.email || member.contact || null
+            email: member.email || member.contact || null,
+            active: member.active !== false
         };
 
         const result = member.databaseId != null
@@ -549,8 +474,12 @@ async function syncStaffToBackend(staff = getStaffData()) {
                 role: remoteMember.role,
                 email: remoteMember.email || "",
                 contact: remoteMember.email || "",
-                active: true
+                active: remoteMember.active !== false
             });
+        }
+
+        if (existing) {
+            existing.active = remoteMember.active !== false;
         }
     }
 
@@ -562,13 +491,544 @@ async function syncStaffToBackend(staff = getStaffData()) {
     renderStaff();
 }
 
+function updateStaffMovementOptions() {
+    const activeStaff = getStaffData().filter(member =>
+        member.active !== false && member.databaseId != null
+    );
+
+    [
+        ["staffMovementStaff", "Select your name"],
+        ["movementPinStaff", "Select staff member"],
+        ["confirmingStaff", "Select staff member"],
+        ["prepBatchStaff", "Select staff member"]
+    ].forEach(([selectId, placeholder]) => {
+        const select = document.getElementById(selectId);
+        if (!select) return;
+
+        const selectedValue = select.value;
+        select.replaceChildren();
+
+        const firstOption = document.createElement("option");
+        firstOption.value = "";
+        firstOption.textContent = placeholder;
+        select.appendChild(firstOption);
+
+        activeStaff.forEach(member => {
+            const option = document.createElement("option");
+            option.value = String(member.databaseId);
+            option.textContent = member.name;
+            select.appendChild(option);
+        });
+
+        if (activeStaff.some(member => String(member.databaseId) === selectedValue)) {
+            select.value = selectedValue;
+        }
+    });
+
+    updatePrepBatchOptions();
+}
+
+function setMovementMessage(elementId, message, type = "") {
+    const element = document.getElementById(elementId);
+    if (!element) return;
+
+    element.textContent = message;
+    element.classList.toggle("backend-error", type === "error");
+}
+
+async function submitStaffMovementRequest() {
+    const staffId = document.getElementById("staffMovementStaff").value;
+    const pinInput = document.getElementById("staffMovementPin");
+    const pin = pinInput.value.trim();
+
+    if (!staffId) {
+        setMovementMessage(
+            "staffMovementMessage",
+            "No active staff member is available. Ask the admin to add staff and assign a movement PIN.",
+            "error"
+        );
+        return;
+    }
+
+    const requestButton = document.getElementById("requestStaffMovement");
+    requestButton.disabled = true;
+    try {
+        const response = await window.posBackend.requestStaffMovement({
+            staff_id: Number(staffId),
+            movement_type: document.getElementById("staffMovementType").value,
+            pin
+        });
+        if (!response?.status_token) {
+            throw new Error("The request was accepted without a secure status token.");
+        }
+
+        pinInput.value = "";
+        clearInterval(movementStatusPollInterval);
+        storeMovementStatusToken(response.status_token);
+        setMovementMessage(
+            "staffMovementMessage",
+            "Request sent. Present your valid physical ID to an admin for verification and approval. Waiting for the decision..."
+        );
+        void pollStaffMovementStatus(movementStatusToken);
+        movementStatusPollInterval = window.setInterval(
+            () => pollStaffMovementStatus(movementStatusToken),
+            4000
+        );
+    } catch (error) {
+        requestButton.disabled = false;
+        pinInput.value = "";
+        setMovementMessage(
+            "staffMovementMessage",
+            `Movement request failed: ${error.message}`,
+            "error"
+        );
+    }
+}
+
+async function pollStaffMovementStatus(statusToken) {
+    if (
+        !statusToken ||
+        statusToken !== movementStatusToken ||
+        movementStatusPollInProgress ||
+        document.hidden
+    ) {
+        return;
+    }
+
+    movementStatusPollInProgress = true;
+    try {
+        const movement = await window.posBackend.getStaffMovementStatus(statusToken);
+        if (statusToken !== movementStatusToken) return;
+
+        if (movement.status === "approved") {
+            clearInterval(movementStatusPollInterval);
+            movementStatusPollInterval = null;
+            storeMovementStatusToken("");
+            document.getElementById("requestStaffMovement").disabled = false;
+            setMovementMessage(
+                "staffMovementMessage",
+                `Your ${movement.movement_type} request was approved and your ID was verified. You may continue using the POS.`
+            );
+        } else if (movement.status === "rejected") {
+            clearInterval(movementStatusPollInterval);
+            movementStatusPollInterval = null;
+            storeMovementStatusToken("");
+            document.getElementById("requestStaffMovement").disabled = false;
+            setMovementMessage(
+                "staffMovementMessage",
+                `Your ${movement.movement_type} request was rejected. Please contact the admin.`,
+                "error"
+            );
+        } else if (movement.status !== "pending") {
+            clearInterval(movementStatusPollInterval);
+            movementStatusPollInterval = null;
+            storeMovementStatusToken("");
+            document.getElementById("requestStaffMovement").disabled = false;
+            setMovementMessage(
+                "staffMovementMessage",
+                "This movement request is no longer awaiting a decision.",
+                "error"
+            );
+        }
+    } catch (error) {
+        if (statusToken === movementStatusToken && error.message.includes("expired")) {
+            clearInterval(movementStatusPollInterval);
+            movementStatusPollInterval = null;
+            storeMovementStatusToken("");
+            document.getElementById("requestStaffMovement").disabled = false;
+            setMovementMessage(
+                "staffMovementMessage",
+                "This request's status link expired. Please submit a new request.",
+                "error"
+            );
+        } else if (statusToken === movementStatusToken) {
+            console.error("Could not refresh movement request status:", error);
+            setMovementMessage(
+                "staffMovementMessage",
+                "Request is still being monitored. Status will update when the database is reachable."
+            );
+        }
+    } finally {
+        movementStatusPollInProgress = false;
+    }
+}
+
+window.resumeStaffMovementStatus = function () {
+    if (!movementStatusToken) return;
+
+    clearInterval(movementStatusPollInterval);
+    document.getElementById("requestStaffMovement").disabled = true;
+    setMovementMessage(
+        "staffMovementMessage",
+        "Checking the pending movement request status..."
+    );
+    void pollStaffMovementStatus(movementStatusToken);
+    movementStatusPollInterval = window.setInterval(
+        () => pollStaffMovementStatus(movementStatusToken),
+        4000
+    );
+};
+
+function appendEmptyTableMessage(body, columns, message) {
+    const row = body.insertRow();
+    const cell = row.insertCell();
+    cell.colSpan = columns;
+    cell.className = "empty-order";
+    cell.textContent = message;
+}
+
+function formatMovementDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "Unknown date" : date.toLocaleString();
+}
+
+function appendMovementRequestRow(body, movement) {
+    const row = body.insertRow();
+    row.className = "movement-request-row";
+    row.insertCell().textContent = movement.staff_name || "Unknown staff";
+    row.insertCell().textContent = movement.movement_type === "entry"
+        ? "Enter / Clock In"
+        : "Leave / Clock Out";
+    row.insertCell().textContent = formatMovementDate(movement.requested_at);
+
+    const verificationCell = row.insertCell();
+    const verification = document.createElement("select");
+    verification.setAttribute(
+        "aria-label",
+        `ID verification result for ${movement.staff_name || "staff member"}`
+    );
+    [
+        ["not_checked", "Not checked"],
+        ["verified", "Verified in person"],
+        ["failed", "Failed verification"]
+    ].forEach(([value, label]) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        verification.appendChild(option);
+    });
+    verificationCell.appendChild(verification);
+
+    const actions = row.insertCell();
+    actions.className = "movement-decision-actions";
+    [
+        ["approved", "Approve"],
+        ["rejected", "Reject"]
+    ].forEach(([status, label]) => {
+        const button = document.createElement("button");
+        button.className = "small-btn";
+        button.type = "button";
+        button.textContent = label;
+        button.addEventListener("click", () => {
+            void reviewStaffMovementRequest(
+                movement.id,
+                status,
+                verification.value
+            );
+        });
+        actions.appendChild(button);
+    });
+}
+
+async function restoreStaffMovementAdmin() {
+    if (!movementAdminPin) return;
+
+    try {
+        const response = await window.posBackend.getStaffMovements(
+            movementAdminPin
+        );
+        if (
+            !response ||
+            !Array.isArray(response.movements) ||
+            !Array.isArray(response.audit)
+        ) {
+            throw new Error("The movement history response was invalid.");
+        }
+
+        const requestsBody = document.getElementById("staffMovementRequestsBody");
+        const pending = response.movements.filter(item => item.status === "pending");
+        const approvalCount = document.getElementById("movementApprovalCount");
+        approvalCount.textContent = pending.length > 99 ? "99+" : String(pending.length);
+        approvalCount.classList.toggle("hidden", pending.length === 0);
+        requestsBody.replaceChildren();
+        if (pending.length) {
+            pending.forEach(item => appendMovementRequestRow(requestsBody, item));
+        } else {
+            appendEmptyTableMessage(requestsBody, 5, "No movement requests are awaiting approval.");
+        }
+
+        const auditBody = document.getElementById("staffMovementAuditBody");
+        auditBody.replaceChildren();
+        if (response.audit.length) {
+            response.audit.forEach(item => {
+                const row = auditBody.insertRow();
+                row.insertCell().textContent = formatMovementDate(item.created_at);
+                row.insertCell().textContent = item.staff_name || "Unknown staff";
+                row.insertCell().textContent = item.movement_type === "entry"
+                    ? "Enter / Clock In"
+                    : item.movement_type === "exit"
+                        ? "Leave / Clock Out"
+                        : "—";
+                row.insertCell().textContent = String(item.action || "").replaceAll("_", " ");
+                row.insertCell().textContent = item.actor_name || "Unknown";
+                row.insertCell().textContent = [
+                    String(item.outcome || "").replaceAll("_", " "),
+                    `ID: ${String(item.verification_status || "not checked").replaceAll("_", " ")}`
+                ].join(" · ");
+            });
+        } else {
+            appendEmptyTableMessage(auditBody, 6, "No movement activity has been recorded.");
+        }
+    } catch (error) {
+        console.error("Could not load staff movement approvals:", error);
+        setMovementMessage(
+            "movementAdminMessage",
+            `Could not load movement requests: ${error.message}`,
+            "error"
+        );
+    }
+}
+
+async function reviewStaffMovementRequest(
+    movementId,
+    status,
+    verificationStatus
+) {
+    if (!movementAdminPin) return;
+
+    if (status === "approved" && verificationStatus !== "verified") {
+        setMovementMessage(
+            "movementAdminMessage",
+            "Check the staff member's valid physical ID in person and select Verified before approval.",
+            "error"
+        );
+        return;
+    }
+
+    try {
+        await window.posBackend.reviewStaffMovement(
+            movementId,
+            {
+                status,
+                verification_status: verificationStatus
+            },
+            movementAdminPin
+        );
+        setMovementMessage(
+            "movementAdminMessage",
+            `Movement ${status}. The decision and ID verification result were recorded.`
+        );
+        await restoreStaffMovementAdmin();
+    } catch (error) {
+        setMovementMessage(
+            "movementAdminMessage",
+            `Could not review movement: ${error.message}`,
+            "error"
+        );
+    }
+}
+
+function lockMovementAdmin() {
+    movementAdminPin = "";
+    document.getElementById("movementAdminPin").value = "";
+    document.getElementById("movementAdminControls").hidden = true;
+    document.getElementById("lockMovementAdmin").hidden = true;
+    setMovementMessage("movementAdminMessage", "Approvals are locked.");
+}
+
+window.lockMovementAdmin = lockMovementAdmin;
+
+function closeMovementApprovalModal() {
+    const modal = document.getElementById("movementApprovalModal");
+    const button = document.getElementById("movementApprovalButton");
+    modal?.classList.add("hidden");
+    modal?.setAttribute("aria-hidden", "true");
+    button?.setAttribute("aria-expanded", "false");
+}
+
+window.closeMovementApprovalModal = closeMovementApprovalModal;
+
+document.getElementById("movementApprovalButton")?.addEventListener(
+    "click",
+    async () => {
+        if (document.body.dataset.interface !== "admin") return;
+
+        const modal = document.getElementById("movementApprovalModal");
+        modal.classList.remove("hidden");
+        modal.setAttribute("aria-hidden", "false");
+        document.getElementById("movementApprovalButton").setAttribute(
+            "aria-expanded",
+            "true"
+        );
+
+        if (movementAdminPin) {
+            await restoreStaffMovementAdmin();
+        } else {
+            document.getElementById("movementAdminPin").focus();
+        }
+    }
+);
+
+document.getElementById("closeMovementApprovalModal")?.addEventListener(
+    "click",
+    closeMovementApprovalModal
+);
+document.getElementById("movementApprovalModal")?.addEventListener(
+    "click",
+    event => {
+        if (event.target.id === "movementApprovalModal") {
+            closeMovementApprovalModal();
+        }
+    }
+);
+document.addEventListener("keydown", event => {
+    if (
+        event.key === "Escape" &&
+        !document.getElementById("movementApprovalModal").classList.contains("hidden")
+    ) {
+        closeMovementApprovalModal();
+    }
+});
+
+document.getElementById("staffMovementStaff")?.addEventListener(
+    "change",
+    () => setMovementMessage("staffMovementMessage", "")
+);
+document.getElementById("requestStaffMovement")?.addEventListener(
+    "click",
+    submitStaffMovementRequest
+);
+document.getElementById("movementAdminUnlockForm")?.addEventListener(
+    "submit",
+    async event => {
+        event.preventDefault();
+        const pinInput = document.getElementById("movementAdminPin");
+        const candidatePin = pinInput.value;
+
+        try {
+            const response = await window.posBackend.getStaffMovements(candidatePin);
+            if (
+                !response ||
+                !Array.isArray(response.movements) ||
+                !Array.isArray(response.audit)
+            ) {
+                throw new Error("The movement history response was invalid.");
+            }
+
+            movementAdminPin = candidatePin;
+            pinInput.value = "";
+            document.getElementById("movementAdminControls").hidden = false;
+            document.getElementById("lockMovementAdmin").hidden = false;
+            updateStaffMovementOptions();
+            await restoreStaffMovementAdmin();
+            setMovementMessage("movementAdminMessage", "Approvals unlocked.");
+        } catch (error) {
+            pinInput.value = "";
+            setMovementMessage(
+                "movementAdminMessage",
+                `Could not unlock approvals: ${error.message}`,
+                "error"
+            );
+        }
+    }
+);
+document.getElementById("lockMovementAdmin")?.addEventListener(
+    "click",
+    lockMovementAdmin
+);
+document.getElementById("saveMovementStaffPin")?.addEventListener(
+    "click",
+    async () => {
+        const staffId = document.getElementById("movementPinStaff").value;
+        const pinInput = document.getElementById("movementStaffPin");
+
+        if (!movementAdminPin || !staffId) {
+            setMovementMessage(
+                "movementAdminMessage",
+                "Choose a staff member before setting a PIN.",
+                "error"
+            );
+            return;
+        }
+
+        try {
+            await window.posBackend.setStaffMovementPin(
+                Number(staffId),
+                pinInput.value.trim(),
+                movementAdminPin
+            );
+            pinInput.value = "";
+            setMovementMessage(
+                "movementAdminMessage",
+                "Staff movement PIN saved securely."
+            );
+            await restoreStaffMovementAdmin();
+        } catch (error) {
+            pinInput.value = "";
+            setMovementMessage(
+                "movementAdminMessage",
+                `Could not save staff PIN: ${error.message}`,
+                "error"
+            );
+        }
+    }
+);
+
 function normalizeProductForBackend(product) {
     return {
         name: String(product.name || "").trim(),
         category: String(product.category || "").trim(),
+        description: String(product.description || "").trim(),
         price: Number(product.price || 0),
-        recipe: product.recipe || {}
+        recipe: product.recipe || {},
+        active: product.available !== false
     };
+}
+
+function productsMatch(left, right) {
+    if (left.databaseId != null && right.databaseId != null) {
+        return String(left.databaseId) === String(right.databaseId);
+    }
+
+    const leftNames = [left.name, left.originalName]
+        .filter(Boolean)
+        .map(name => String(name).trim().toLowerCase());
+    const rightNames = [right.name, right.originalName]
+        .filter(Boolean)
+        .map(name => String(name).trim().toLowerCase());
+    return leftNames.some(name => rightNames.includes(name));
+}
+
+function upsertProductRecord(products, product) {
+    const index = products.findIndex(existing => productsMatch(existing, product));
+    const savedProduct = { ...product };
+    delete savedProduct.originalName;
+
+    if (index >= 0) {
+        products[index] = {
+            ...products[index],
+            ...savedProduct,
+            databaseId: savedProduct.databaseId ?? products[index].databaseId ?? null
+        };
+    } else {
+        products.push(savedProduct);
+    }
+
+    return products;
+}
+
+function saveProductLocally(product) {
+    const products = upsertProductRecord(getProductData(), product);
+    const pending = readStoredData("foodHubPendingProductSync");
+    const nextPending = (Array.isArray(pending) ? pending : [])
+        .filter(existing => !productsMatch(existing, product));
+    nextPending.push({ ...product });
+
+    if (!writeStoredData("foodHubPendingProductSync", nextPending)) {
+        return false;
+    }
+
+    return writeStoredData("foodHubProducts", products);
 }
 
 function normalizeInventoryItemKey(name) {
@@ -583,8 +1043,32 @@ function normalizeInventoryForBackend(item) {
     const name = String(item.name || "").trim();
     return {
         item_name: name,
-        stock: Number(item.stock || 0)
+        category: String(item.category || "Other"),
+        stock: Number(item.stock || 0),
+        unit: String(item.unit || ""),
+        reorder_level: Number(item.reorderLevel || 0)
     };
+}
+
+function isRemovedProductCategory(category) {
+    return removedProductCategories.has(
+        String(category || "").trim().toLowerCase()
+    );
+}
+
+function getProductData() {
+    return Array.from(document.querySelectorAll(".product-management .product-card")).map(card => ({
+        databaseId: card.dataset.databaseId || null,
+        name: card.dataset.productName,
+        price: Number(card.querySelector(".food-bottom strong")?.textContent.replace("₱", "")) || 0,
+        category: card.dataset.productCategory ||
+            card.querySelector(".product-category")?.textContent ||
+            "LOMI",
+        description: card.querySelector(".food-info p")?.textContent || "",
+        available: card.dataset.productAvailable !== "false",
+        image: card.querySelector(".food-picture img")?.src || "",
+        recipe: card.recipe || {}
+    }));
 }
 
 function toLocalOrder(remoteOrder, items = [], payment = null) {
@@ -592,10 +1076,11 @@ function toLocalOrder(remoteOrder, items = [], payment = null) {
     return {
         databaseId: remoteOrder.id,
         id: String(orderNumber).startsWith("#") ? String(orderNumber) : `#${orderNumber}`,
-        createdAt: new Date().toISOString(),
+        createdAt: payment?.paid_at || new Date().toISOString(),
         type: remoteOrder.order_type || "Dine-in",
         table: remoteOrder.table_number || "—",
         items: Array.isArray(items) ? items.map(item => ({
+            databaseId: item.product_id ?? null,
             name: item.product_name || item.name || "Unknown Product",
             category: item.category || "Other",
             price: Number(item.price || 0),
@@ -605,56 +1090,18 @@ function toLocalOrder(remoteOrder, items = [], payment = null) {
         status: remoteOrder.status || "New",
         paymentMethod: payment?.payment_method || remoteOrder.payment_method || null,
         deliveryChannel: remoteOrder.delivery_channel || null,
-        deliveryOrderNumber: remoteOrder.delivery_order_number || null
+        deliveryOrderNumber: remoteOrder.delivery_order_number || null,
+        staffId: remoteOrder.staff_id ?? null,
+        staffName: remoteOrder.staff_name || null,
+        inventoryDeducted: remoteOrder.inventory_deducted === true,
+        inventoryRestored: remoteOrder.inventory_restored === true
     };
 }
 
-async function syncAllLocalDataToBackend() {
-    if (!window.posBackend?.getProducts || !window.posBackend?.getOrders) {
-        console.warn("Relational backend is not ready yet.");
-        return false;
-    }
-
-    try {
-        // Push the current browser data to the relational tables.
-        // This keeps the existing UI/local cache while making Supabase the
-        // relational source of truth for products, inventory, and orders.
-        await syncProductsToBackend(getProductData());
-        await syncInventoryToBackend(getInventoryData());
-        await syncStaffToBackend(getStaffData());
-
-        const storedOrders = readStoredData("foodHubOrders");
-        const localOrders = Array.isArray(storedOrders) ? storedOrders : [];
-        const orderIds = new Set(localOrders.map(order => String(order.id)));
-        const storedKitchenOrders = readStoredData("foodHubKitchenOrders");
-
-        if (Array.isArray(storedKitchenOrders)) {
-            for (const order of storedKitchenOrders) {
-                if (!orderIds.has(String(order.id))) {
-                    localOrders.push(order);
-                    orderIds.add(String(order.id));
-                }
-            }
-        }
-
-        if (localOrders.length) {
-            localStorage.setItem("foodHubOrders", JSON.stringify(localOrders));
-
-            for (const order of localOrders) {
-                await syncOrderToBackend(order);
-            }
-        }
-
-        return true;
-    } catch (error) {
-        console.error("Relational data sync failed:", error);
-        showPOSSyncMessage(`Could not sync restaurant data: ${error.message}`, "error");
-        return false;
-    }
-}
-
 async function syncProductsToBackend(products = getProductData()) {
-    if (!window.posBackend?.getProducts) return;
+    if (!window.posBackend?.getProducts) {
+        throw new Error("The restaurant database is unavailable.");
+    }
 
     try {
         const remote = await window.posBackend.getProducts();
@@ -663,46 +1110,149 @@ async function syncProductsToBackend(products = getProductData()) {
         for (const product of products) {
             const payload = normalizeProductForBackend(product);
             const existing = backendProducts.find(item =>
-                String(item.name || "").trim().toLowerCase() === payload.name.toLowerCase()
+                product.databaseId != null &&
+                String(item.id) === String(product.databaseId)
+            ) || backendProducts.find(item =>
+                [payload.name, product.originalName].some(name =>
+                    name &&
+                    String(item.name || "").trim().toLowerCase() === name.toLowerCase()
+                )
             );
 
             if (existing?.id != null) {
-                await window.posBackend.updateProduct(existing.id, payload);
+                product.databaseId = existing.id;
+                const response = await window.posBackend.updateProduct(existing.id, payload);
+                const updated = Array.isArray(response) ? response[0] : response;
+                if (updated?.id == null) {
+                    throw new Error(`The database did not confirm the update for "${product.name}".`);
+                }
+                product.databaseId = updated.id;
             } else {
-                const created = await window.posBackend.createProduct(payload);
-                if (created) backendProducts.push(created);
+                const response = await window.posBackend.createProduct(payload);
+                const created = Array.isArray(response) ? response[0] : response;
+                if (created?.id == null) {
+                    throw new Error(`The database did not return an ID for "${product.name}".`);
+                }
+                product.databaseId = created.id;
+                backendProducts.push(created);
             }
         }
     } catch (error) {
         console.error("Product backend sync failed:", error);
-        showPOSSyncMessage(`Could not sync products: ${error.message}`, "error");
+        throw error;
     }
 }
 
-async function syncInventoryToBackend(items = getInventoryData()) {
-    if (!window.posBackend?.getInventory) return;
+async function retryPendingProductSync(showMessage = false) {
+    if (pendingProductSyncTask) {
+        return pendingProductSyncTask;
+    }
 
-    try {
-        const remote = await window.posBackend.getInventory();
-        backendInventory = Array.isArray(remote) ? remote : [];
+    pendingProductSyncTask = (async () => {
+        const storedPending = readStoredData("foodHubPendingProductSync");
+        const pending = Array.isArray(storedPending) ? storedPending : [];
 
-        for (const item of items) {
-            const payload = normalizeInventoryForBackend(item);
-            const existing = backendInventory.find(remoteItem =>
-                String(remoteItem.item_name || "").trim().toLowerCase() === payload.item_name.toLowerCase()
-            );
+        for (const product of pending) {
+            try {
+                await syncProductsToBackend([product]);
 
-            if (existing?.id != null) {
-                await window.posBackend.updateInventory(existing.id, payload);
-            } else {
-                const created = await window.posBackend.createInventory(payload);
-                if (created) backendInventory.push(created);
+                const storedProducts = readStoredData("foodHubProducts");
+                const products = upsertProductRecord(
+                    Array.isArray(storedProducts) ? storedProducts : [],
+                    product
+                );
+                if (!writeStoredData("foodHubProducts", products)) {
+                    throw new Error("The updated product ID could not be cached in this browser.");
+                }
+                const card = Array.from(
+                    document.querySelectorAll(".product-management .product-card")
+                ).find(productCard => productsMatch(product, {
+                    databaseId: productCard.dataset.databaseId || null,
+                    name: productCard.dataset.productName
+                }));
+                if (card && product.databaseId != null) {
+                    card.dataset.databaseId = product.databaseId;
+                }
+
+                const currentPending = readStoredData("foodHubPendingProductSync");
+                const remaining = (Array.isArray(currentPending) ? currentPending : [])
+                    .filter(pendingProduct => !productsMatch(pendingProduct, product));
+                if (!writeStoredData("foodHubPendingProductSync", remaining)) {
+                    throw new Error("The pending product sync could not be cleared from this browser.");
+                }
+            } catch (error) {
+                if (showMessage) {
+                    showPOSSyncMessage(
+                        `Product saved on this device. Shared database sync is pending: ${error.message}`,
+                        "error"
+                    );
+                }
+                return false;
             }
         }
-    } catch (error) {
-        console.error("Inventory backend sync failed:", error);
-        showPOSSyncMessage(`Could not sync inventory: ${error.message}`, "error");
+
+        if (showMessage && pending.length) {
+            showPOSSyncMessage("Product changes saved to the shared database.");
+        }
+        return true;
+    })();
+
+    try {
+        return await pendingProductSyncTask;
+    } finally {
+        pendingProductSyncTask = null;
     }
+}
+
+async function saveInventoryItemToBackend(item) {
+    if (!window.posBackend?.getInventory) {
+        return item;
+    }
+
+    const payload = normalizeInventoryForBackend(item);
+    let existing = item.databaseId == null
+        ? null
+        : { id: item.databaseId };
+
+    if (!existing) {
+        const remote = await window.posBackend.getInventory();
+        if (!Array.isArray(remote)) {
+            throw new Error("The inventory response was invalid.");
+        }
+
+        backendInventory = remote;
+        existing = remote.find(remoteItem =>
+            String(remoteItem.item_name || "").trim().toLowerCase() ===
+            payload.item_name.toLowerCase()
+        ) || null;
+    }
+
+    const response = existing
+        ? await window.posBackend.updateInventory(existing.id, payload)
+        : await window.posBackend.createInventory(payload);
+    const saved = Array.isArray(response) ? response[0] : response;
+
+    if (!saved || saved.id == null) {
+        throw new Error("The server did not confirm the inventory change.");
+    }
+
+    const savedItem = {
+        databaseId: saved.id,
+        name: saved.item_name ?? item.name,
+        category: saved.category ?? item.category,
+        stock: Number(saved.stock ?? item.stock),
+        unit: saved.unit ?? item.unit,
+        reorderLevel: Number(saved.reorder_level ?? item.reorderLevel)
+    };
+
+    backendInventory = [
+        ...backendInventory.filter(remoteItem =>
+            String(remoteItem.id) !== String(saved.id)
+        ),
+        saved
+    ];
+
+    return savedItem;
 }
 
 function syncOrderToBackend(order) {
@@ -736,13 +1286,14 @@ async function syncOrderToBackendOnce(order) {
             String(item.order_number ?? "") === String(order.id)
         );
 
+        const persistedStatus = remote?.status || "New";
         const orderPayload = {
             order_number: orderNumber,
             order_type: order.type,
             table_number: order.table || "—",
             delivery_fee: order.deliveryFee,
             total: Number(order.total || 0),
-            status: order.status || "New",
+            status: persistedStatus,
             payment_method: order.paymentMethod || null,
             delivery_channel: order.deliveryChannel || null,
             delivery_order_number: order.deliveryOrderNumber || null
@@ -814,7 +1365,10 @@ async function syncOrderToBackendOnce(order) {
             });
         }
 
-        await syncKitchenOrderToBackend(order);
+        await syncKitchenOrderToBackend({
+            ...order,
+            status: persistedStatus
+        });
         return remote;
     } catch (error) {
         console.error("Order backend sync failed:", error);
@@ -846,9 +1400,7 @@ async function syncKitchenOrderToBackend(order) {
     }
 }
 
-async function syncOrderStatusToBackend(order, status) {
-    if (!order) return;
-
+async function syncOrderStatusToBackend(order, status, previousStatus, row, kitchenCard) {
     try {
         if (order.databaseId == null) {
             await syncOrderToBackend(order);
@@ -860,26 +1412,84 @@ async function syncOrderStatusToBackend(order, status) {
 
         await window.posBackend.updateOrder(order.databaseId, { status });
 
-        const kitchenOrders = await window.posBackend.getKitchenOrders();
-        const kitchenOrder = (Array.isArray(kitchenOrders) ? kitchenOrders : []).find(item =>
-            String(item.order_id) === String(order.databaseId)
-        );
-
-        if (kitchenOrder?.id != null) {
-            await window.posBackend.updateKitchenOrder(kitchenOrder.id, { status });
-        }
-
-        if (["Preparing", "Completed", "Delivered"].includes(status)) {
-            const result = await window.posBackend.deductOrderInventory(order.databaseId);
-
-            if (!result.already_deducted) {
-                await restoreInventory();
-                showPOSSyncMessage("Ingredient inventory was reduced for this accepted order.");
+        if (["Preparing", "Cancelled", "Rejected", "Refunded"].includes(status)) {
+            const inventoryRefreshed = await restoreInventory();
+            if (!inventoryRefreshed) {
+                showPOSSyncMessage(
+                    "Order status was saved, but inventory could not refresh. Check the Admin inventory page.",
+                    "error"
+                );
+            } else if (status === "Preparing") {
+                showPOSSyncMessage(
+                    "Order moved to Preparing. Inventory was deducted when the order was confirmed."
+                );
+            } else {
+                showPOSSyncMessage("Order status and any inventory adjustment were saved.");
             }
         }
     } catch (error) {
         console.error("Order status backend sync failed:", error);
-        showPOSSyncMessage(`Could not sync order status or deduct inventory: ${error.message}`, "error");
+        order.status = previousStatus;
+
+        const storedOrders = readStoredData("foodHubOrders");
+        if (Array.isArray(storedOrders)) {
+            const storedOrder = storedOrders.find(item =>
+                String(item.id) === String(order.id)
+            );
+            if (storedOrder) storedOrder.status = previousStatus;
+            writeStoredData("foodHubOrders", storedOrders);
+        }
+
+        const storedStatuses = readStoredData("foodHubOrderStatuses") || {};
+        storedStatuses[order.id] = previousStatus;
+        writeStoredData("foodHubOrderStatuses", storedStatuses);
+
+        const storedKitchenOrders = readStoredData("foodHubKitchenOrders");
+        if (Array.isArray(storedKitchenOrders)) {
+            const storedKitchenOrder = storedKitchenOrders.find(item =>
+                String(item.id) === String(order.id)
+            );
+            if (storedKitchenOrder) storedKitchenOrder.status = previousStatus;
+            writeStoredData("foodHubKitchenOrders", storedKitchenOrders);
+        }
+
+        if (row) {
+            const statusElement = row.querySelector(".status");
+            if (statusElement) {
+                statusElement.textContent = previousStatus;
+                statusElement.className = `status ${previousStatus.toLowerCase().replaceAll(" ", "-")}`;
+            }
+            const statusSelect = row.querySelector(".order-status-select");
+            if (statusSelect) {
+                statusSelect.value = previousStatus;
+                statusSelect.disabled = false;
+            }
+            if (row.orderData) row.orderData.status = previousStatus;
+        }
+
+        if (kitchenCard?.orderData) {
+            kitchenCard.orderData.status = previousStatus;
+        }
+        const kitchenButton = kitchenCard?.querySelector("button");
+        if (kitchenButton) kitchenButton.disabled = false;
+        if (getKitchenContainer(previousStatus)) {
+            if (kitchenCard?.isConnected) {
+                moveKitchenCard(order.id, previousStatus);
+            } else {
+                addKitchenOrder(order, false);
+            }
+        }
+        filterOrders();
+        updateSalesReports();
+        updateDashboard();
+        showPOSSyncMessage(`Could not update order status: ${error.message}`, "error");
+    } finally {
+        pendingOrderStatusUpdates.delete(String(order.id));
+        if (row?.querySelector(".order-status-select")) {
+            row.querySelector(".order-status-select").disabled = false;
+        }
+        const button = kitchenCard?.querySelector("button");
+        if (button) button.disabled = false;
     }
 }
 
@@ -887,22 +1497,45 @@ async function loadRelationalProducts() {
     if (!window.posBackend?.getProducts) return false;
 
     try {
-        const remote = await window.posBackend.getProducts();
-        if (!Array.isArray(remote) || remote.length === 0) return false;
+        let remote = await window.posBackend.getProducts();
+        if (!Array.isArray(remote)) return false;
 
-        backendProducts = remote;
-        const products = remote.map(product => ({
-            databaseId: product.id,
-            name: product.name,
-            price: Number(product.price || 0),
-            category: product.category || "Lomi",
-            description: product.description || "",
-            available: product.active !== false,
-            image: product.image || "",
-            recipe: product.recipe || {}
-        }));
+        const pending = readStoredData("foodHubPendingProductSync");
+        if (Array.isArray(pending) && pending.length) {
+            await retryPendingProductSync();
+            const remaining = readStoredData("foodHubPendingProductSync");
+            if (Array.isArray(remaining) && remaining.length) {
+                return false;
+            }
+            remote = await window.posBackend.getProducts();
+            if (!Array.isArray(remote)) return false;
+        }
 
-        localStorage.setItem("foodHubProducts", JSON.stringify(products));
+        backendProducts = remote.filter(product =>
+            !isRemovedProductCategory(product.category)
+        );
+        const cachedProducts = readStoredData("foodHubProducts");
+        const products = backendProducts.map(product => {
+            const cached = Array.isArray(cachedProducts)
+                ? cachedProducts.find(item => productsMatch(item, {
+                    databaseId: product.id,
+                    name: product.name
+                }))
+                : null;
+
+            return {
+                databaseId: product.id,
+                name: product.name,
+                price: Number(product.price || 0),
+                category: product.category || "Lomi",
+                description: product.description || "",
+                available: product.active !== false,
+                image: product.image || cached?.image || "",
+                recipe: product.recipe || {}
+            };
+        });
+
+        writeStoredData("foodHubProducts", products);
         return true;
     } catch (error) {
         console.error("Could not load relational products:", error);
@@ -915,28 +1548,28 @@ async function loadRelationalInventory() {
 
     try {
         const remote = await window.posBackend.getInventory();
-        if (!Array.isArray(remote) || remote.length === 0) return false;
+        if (!Array.isArray(remote)) return false;
 
         backendInventory = remote;
-        const categoryMap = new Map(defaultInventoryIngredients.map(item => [
-            String(item.name).trim().toLowerCase(),
-            item.category
-        ]));
         const cachedInventory = readStoredData("foodHubInventory");
-        if (Array.isArray(cachedInventory)) {
-            cachedInventory.forEach(item => {
-                categoryMap.set(String(item.name || "").trim().toLowerCase(), item.category || "Other");
-            });
-        }
+        const cachedByName = new Map(
+            (Array.isArray(cachedInventory) ? cachedInventory : []).map(item => [
+                String(item.name || "").trim().toLowerCase(),
+                item
+            ])
+        );
 
         const inventory = remote.map(item => ({
             databaseId: item.id,
             name: item.item_name,
-            category: categoryMap.get(String(item.item_name || "").trim().toLowerCase()) || "Other",
+            category: item.category && item.category !== "Other"
+                ? item.category
+                : cachedByName.get(String(item.item_name || "").trim().toLowerCase())?.category || item.category || "Other",
             stock: Number(item.stock || 0),
-            unit: item.unit || "",
-            reorderLevel: Number(item.minimum_stock || 0),
-            costPerUnit: Number(item.cost_per_unit || 0)
+            unit: item.unit || cachedByName.get(String(item.item_name || "").trim().toLowerCase())?.unit || "",
+            reorderLevel: Number(item.reorder_level ||
+                cachedByName.get(String(item.item_name || "").trim().toLowerCase())?.reorderLevel ||
+                0)
         }));
 
         localStorage.setItem("foodHubInventory", JSON.stringify(inventory));
@@ -957,13 +1590,9 @@ async function loadRelationalOrders() {
         backendOrders = remoteOrders;
 
         if (remoteOrders.length === 0) {
-            const cachedOrders = readStoredData("foodHubOrders");
-            if (Array.isArray(cachedOrders) && cachedOrders.length) {
-                for (const cachedOrder of cachedOrders) {
-                    await syncOrderToBackend(cachedOrder);
-                }
-            }
-            return false;
+            localStorage.setItem("foodHubOrders", JSON.stringify([]));
+            localStorage.setItem("foodHubKitchenOrders", JSON.stringify([]));
+            return true;
         }
 
         const localOrders = [];
@@ -987,10 +1616,14 @@ async function loadRelationalOrders() {
         backendKitchenOrders = Array.isArray(kitchen) ? kitchen : [];
 
         const kitchenOrders = [];
-        for (const remoteKitchen of backendKitchenOrders) {
-            const order = localOrders.find(item => String(item.databaseId) === String(remoteKitchen.order_id));
-            if (order && ["New", "Preparing", "Ready", "Ready for Pickup", "Ready for Dispatch", "Out for Delivery"].includes(order.status)) {
-                order.status = remoteKitchen.status || order.status;
+        for (const order of localOrders) {
+            const remoteKitchen = backendKitchenOrders.find(item =>
+                String(item.order_id) === String(order.databaseId)
+            );
+            if (remoteKitchen?.status) {
+                order.status = remoteKitchen.status;
+            }
+            if (["New", "Preparing", "Ready", "Ready for Pickup", "Ready for Dispatch", "Out for Delivery"].includes(order.status)) {
                 kitchenOrders.push(order);
             }
         }
@@ -1003,7 +1636,7 @@ async function loadRelationalOrders() {
     }
 }
 
-function persistOrder(order) {
+function persistOrder(order, syncToBackend = true) {
     const storedOrders = readStoredData("foodHubOrders");
     const orders = Array.isArray(storedOrders) ? storedOrders : [];
     const existingIndex = orders.findIndex(storedOrder => storedOrder.id === order.id);
@@ -1020,10 +1653,12 @@ function persistOrder(order) {
         console.error("Unable to cache foodHubOrders in this browser.");
     }
 
-    void syncOrderToBackend(order);
+    if (syncToBackend) {
+        void syncOrderToBackend(order);
+    }
 }
 
-function persistKitchenOrder(order) {
+function persistKitchenOrder(order, syncToBackend = true) {
     const storedOrders = readStoredData("foodHubKitchenOrders");
     const orders = Array.isArray(storedOrders) ? storedOrders : [];
     const existingIndex = orders.findIndex(storedOrder => storedOrder.id === order.id);
@@ -1040,33 +1675,42 @@ function persistKitchenOrder(order) {
         console.error("Unable to cache foodHubKitchenOrders in this browser.");
     }
 
-    void syncKitchenOrderToBackend(order);
+    if (syncToBackend) {
+        void syncKitchenOrderToBackend(order);
+    }
 }
 
 async function restoreKitchenOrders() {
     const storedOrders = readStoredData("foodHubKitchenOrders");
 
     if (Array.isArray(storedOrders)) {
+        const activeOrderIds = new Set(storedOrders.map(order => String(order.id)));
+        Array.from(document.querySelectorAll("#kitchen .kitchen-card"))
+            .filter(card => !activeOrderIds.has(card.dataset.orderId))
+            .forEach(card => {
+                delete pendingKitchenOrders[card.dataset.orderId];
+                card.remove();
+            });
         storedOrders.forEach(order => addKitchenOrder(order, false));
     }
 }
 
 function getKitchenContainer(status) {
     if (["Ready", "Ready for Pickup", "Ready for Dispatch", "Out for Delivery"].includes(status)) {
-        return document.getElementById("readyKitchenOrders");
+        return document.getElementById("servingKitchenOrders");
     }
 
-    if (["Completed", "Delivered", "Cancelled", "Refunded"].includes(status)) {
+    if (["Completed", "Delivered", "Cancelled", "Rejected", "Refunded"].includes(status)) {
         return null;
     }
 
-    return status === "New"
-        ? document.getElementById("newKitchenOrders")
-        : document.getElementById("preparingKitchenOrders");
+    return document.getElementById("preparingKitchenOrders");
 }
 
 function moveKitchenCard(orderId, status) {
-    const card = document.querySelector(`#kitchen .kitchen-card[data-order-id="${orderId}"]`);
+    const card = Array.from(
+        document.querySelectorAll("#kitchen .kitchen-card")
+    ).find(item => item.dataset.orderId === String(orderId));
     const container = getKitchenContainer(status);
 
     if (!card) {
@@ -1079,39 +1723,40 @@ function moveKitchenCard(orderId, status) {
         return;
     }
 
-    const button = card.querySelector("button");
-    const isDelivery = Boolean(card.orderData?.deliveryChannel);
-    card.classList.remove("kitchen-new", "kitchen-preparing", "kitchen-ready");
-    card.classList.add(`kitchen-${status.toLowerCase().replaceAll(" ", "-")}`);
-    container.appendChild(card);
-
-    if (button) {
-        if (status === "New") {
-            button.className = "accept-btn";
-            button.textContent = "Accept Order";
-        } else if (status === "Preparing") {
-            button.className = "ready-btn";
-            button.textContent = "Mark as Ready";
-        } else if (isDelivery && status === "Ready for Dispatch") {
-            button.className = "served-btn";
-            button.textContent = "Dispatch Order";
-        } else if (isDelivery && status === "Out for Delivery") {
-            button.className = "served-btn";
-            button.textContent = "Mark as Delivered";
-        } else {
-            button.className = "served-btn";
-            button.textContent = "Mark as Served";
-        }
-        button.style.background = "";
+    if (card.orderData) {
+        card.orderData.status = status;
     }
-
+    container.appendChild(card);
+    if (card.orderData) {
+        renderKitchenCard(card, card.orderData);
+    }
     updateKitchenCounts();
 }
 
+const pendingOrderStatusUpdates = new Set();
+
 function updateOrderStatus(orderId, status) {
     const ordersTableBody = document.getElementById("ordersTableBody");
-    const row = ordersTableBody?.querySelector(`[data-order-id="${orderId}"]`) ||
+    const normalizedOrderId = String(orderId);
+    if (pendingOrderStatusUpdates.has(normalizedOrderId)) return;
+
+    const row = Array.from(ordersTableBody?.querySelectorAll("tr") || [])
+        .find(item => item.dataset.orderId === normalizedOrderId) ||
         Array.from(ordersTableBody?.querySelectorAll("tr") || []).find(item => item.cells[0]?.textContent.trim() === orderId);
+    const kitchenCard = Array.from(
+        document.querySelectorAll("#kitchen .kitchen-card")
+    ).find(item => item.dataset.orderId === normalizedOrderId);
+    const storedOrders = readStoredData("foodHubOrders");
+    const targetOrder = (Array.isArray(storedOrders) ? storedOrders : [])
+        .find(order => String(order.id) === normalizedOrderId) ||
+        pendingKitchenOrders[normalizedOrderId] ||
+        kitchenCard?.orderData ||
+        row?.orderData;
+    const previousStatus = targetOrder?.status ||
+        row?.querySelector(".status")?.textContent.trim() ||
+        "New";
+
+    pendingOrderStatusUpdates.add(normalizedOrderId);
     const statusClass = status.toLowerCase().replaceAll(" ", "-");
 
     if (row) {
@@ -1121,49 +1766,49 @@ function updateOrderStatus(orderId, status) {
             statusElement.textContent = status;
             statusElement.className = `status ${statusClass}`;
         }
+        const statusSelect = row.querySelector(".order-status-select");
+        if (statusSelect) {
+            statusSelect.value = status;
+            statusSelect.disabled = true;
+        }
 
         if (row.orderData) {
             row.orderData.status = status;
         }
     }
 
-    const kitchenCard = document.querySelector(`#kitchen .kitchen-card[data-order-id="${orderId}"]`);
     if (kitchenCard?.orderData) {
         kitchenCard.orderData.status = status;
     }
+    const kitchenButton = kitchenCard?.querySelector("button");
+    if (kitchenButton) kitchenButton.disabled = true;
 
-    moveKitchenCard(orderId, status);
+    moveKitchenCard(normalizedOrderId, status);
 
-    const storedOrders = readStoredData("foodHubOrders");
     const storedStatuses = readStoredData("foodHubOrderStatuses") || {};
-    storedStatuses[orderId] = status;
+    storedStatuses[normalizedOrderId] = status;
     writeStoredData("foodHubOrderStatuses", storedStatuses);
 
     const kitchenOrders = readStoredData("foodHubKitchenOrders");
     if (Array.isArray(kitchenOrders)) {
-        const kitchenOrder = kitchenOrders.find(order => order.id === orderId);
+        const kitchenOrder = kitchenOrders.find(order => String(order.id) === normalizedOrderId);
         if (kitchenOrder) {
             kitchenOrder.status = status;
             writeStoredData("foodHubKitchenOrders", kitchenOrders);
         }
     }
 
-    let targetOrder = null;
     if (Array.isArray(storedOrders)) {
-        targetOrder = storedOrders.find(order => order.id === orderId) || null;
-        if (targetOrder) {
-            targetOrder.status = status;
-            writeStoredData("foodHubOrders", storedOrders);
-        }
-    }
-
-    if (!targetOrder) {
-        targetOrder = pendingKitchenOrders[orderId] || kitchenCard?.orderData || null;
+        const storedOrder = storedOrders.find(order => String(order.id) === normalizedOrderId);
+        if (storedOrder) storedOrder.status = status;
+        writeStoredData("foodHubOrders", storedOrders);
     }
 
     if (targetOrder) {
         targetOrder.status = status;
-        void syncOrderStatusToBackend(targetOrder, status);
+        void syncOrderStatusToBackend(targetOrder, status, previousStatus, row, kitchenCard);
+    } else {
+        pendingOrderStatusUpdates.delete(normalizedOrderId);
     }
 
     filterOrders();
@@ -1200,51 +1845,23 @@ function restoreOrders() {
     }
 }
 
-function getProductData() {
-    return Array.from(document.querySelectorAll(".product-management .product-card")).map(card => ({
-        name: card.dataset.productName,
-        price: Number(card.querySelector(".food-bottom strong")?.textContent.replace("₱", "")) || 0,
-        category: card.querySelector(".product-category")?.textContent || "LOMI",
-        description: card.querySelector(".food-info p")?.textContent || "",
-        available: card.dataset.productAvailable !== "false",
-        image: card.querySelector(".food-picture img")?.src || "",
-        recipe: card.recipe || {}
-    }));
-}
-
 function persistProducts() {
     const products = getProductData();
     writeStoredData("foodHubProducts", products);
-    void syncProductsToBackend(products);
 }
 
 async function restoreProducts() {
     await loadRelationalProducts();
 
     const storedProducts = readStoredData("foodHubProducts");
-    const products = Array.isArray(storedProducts) && storedProducts.length
-        ? storedProducts.filter(product => {
-            const name = String(product.name).trim().toLowerCase();
-            const category = String(product.category).trim().toLowerCase();
-            return !removedProductNames.has(name) && category !== "meals";
-        })
-        : [];
-    const productNames = new Set(products.map(product => product.name));
-
-    defaultProducts.forEach(product => {
-        if (!productNames.has(product.name)) {
-            products.push({ ...product, available: true, image: "" });
-        }
-    });
-
-    const defaultProductCategories = new Map(defaultProducts.map(product => [product.name.toLowerCase(), product.category]));
-    products.forEach(product => {
-        const defaultCategory = defaultProductCategories.get(String(product.name).toLowerCase());
-
-        if (defaultCategory) {
-            product.category = defaultCategory;
-        }
-    });
+    const products = Array.isArray(storedProducts) ? storedProducts : [];
+    const pending = readStoredData("foodHubPendingProductSync");
+    if (Array.isArray(pending)) {
+        pending.forEach(product => upsertProductRecord(products, product));
+    }
+    const availableProducts = products.filter(product =>
+        !isRemovedProductCategory(product.category)
+    );
 
     document.querySelector(".product-management").innerHTML = "";
     document.querySelector("#pos .food-grid").innerHTML = "";
@@ -1253,12 +1870,14 @@ async function restoreProducts() {
 
     const productGroups = new Map();
 
-    products.forEach(product => {
+    availableProducts.forEach(product => {
         const category = product.category.toLowerCase().replace(/\b\w/g, character => character.toUpperCase());
         const configuredImage = productImages[product.name];
-        const image = configuredImage && configuredImage !== "PASTE_IMAGE_URL_HERE"
-            ? configuredImage
-            : product.image || getDefaultProductImage(category);
+        const image = product.image || (
+            configuredImage && configuredImage !== "PASTE_IMAGE_URL_HERE"
+                ? configuredImage
+                : getDefaultProductImage(category)
+        );
 
         if (!productGroups.has(category)) {
             const group = document.createElement("section");
@@ -1286,7 +1905,7 @@ async function restoreProducts() {
         productAvailability[product.name] = product.available;
     });
 
-    writeStoredData("foodHubProducts", products);
+    writeStoredData("foodHubProducts", availableProducts);
 }
 
 window.addEventListener("beforeunload", persistProducts);
@@ -1303,19 +1922,16 @@ function updateTotalOrders() {
 }
 
 function updateKitchenCounts() {
-    const newCount = document.querySelectorAll("#newKitchenOrders .kitchen-card").length;
     const preparingCount = document.querySelectorAll("#preparingKitchenOrders .kitchen-card").length;
-    const readyCount = document.querySelectorAll("#readyKitchenOrders .kitchen-card").length;
-    const totalCount = newCount + preparingCount + readyCount;
+    const servingCount = document.querySelectorAll("#servingKitchenOrders .kitchen-card").length;
+    const totalCount = preparingCount + servingCount;
 
-    const newKitchenCount = document.getElementById("newKitchenCount");
     const preparingKitchenCount = document.getElementById("preparingKitchenCount");
-    const readyKitchenCount = document.getElementById("readyKitchenCount");
+    const servingKitchenCount = document.getElementById("servingKitchenCount");
     const kitchenNotification = document.getElementById("kitchenNotification");
 
-    if (newKitchenCount) newKitchenCount.textContent = newCount;
     if (preparingKitchenCount) preparingKitchenCount.textContent = preparingCount;
-    if (readyKitchenCount) readyKitchenCount.textContent = readyCount;
+    if (servingKitchenCount) servingKitchenCount.textContent = servingCount;
     if (kitchenNotification) kitchenNotification.textContent = totalCount;
 }
 
@@ -1517,13 +2133,40 @@ function getChangeLabel(current, previous) {
     return `${(((current - previous) / previous) * 100).toFixed(1)}% from yesterday`;
 }
 
+function getOrdersForReport() {
+    const storedOrders = readStoredData("foodHubOrders");
+    const orders = Array.isArray(storedOrders) ? storedOrders : [];
+    const period = document.getElementById("reportPeriod")?.value || "Today";
+
+    if (period === "All") {
+        return orders;
+    }
+
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+
+    if (period === "This Week") {
+        start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    } else if (period === "This Month") {
+        start.setDate(1);
+    } else if (period === "This Year") {
+        start.setMonth(0, 1);
+    }
+
+    return orders.filter(order => {
+        const orderDate = new Date(order.createdAt);
+        return !Number.isNaN(orderDate.getTime()) && orderDate >= start;
+    });
+}
+
 function updateSalesReports() {
-    const orders = readStoredData("foodHubOrders");
-    const savedOrders = Array.isArray(orders) ? orders : [];
+    const savedOrders = getOrdersForReport();
     const completedOrders = savedOrders.filter(order => order.status === "Completed");
-    const cancelledOrders = savedOrders.filter(order => order.status === "Cancelled");
+    const cancelledOrders = savedOrders.filter(order =>
+        ["Cancelled", "Rejected"].includes(order.status)
+    );
     const totalSales = savedOrders
-        .filter(order => order.status !== "Cancelled")
+        .filter(order => !["Cancelled", "Rejected", "Refunded"].includes(order.status))
         .reduce((sum, order) => sum + Number(order.total || 0), 0);
     const averageOrder = savedOrders.length ? totalSales / savedOrders.length : 0;
 
@@ -1542,8 +2185,9 @@ function updateSalesReports() {
     if (reportTotalOrders) reportTotalOrders.textContent = savedOrders.length;
     if (reportAverageOrder) reportAverageOrder.textContent = `₱${averageOrder.toFixed(2)}`;
     if (reportCancelledOrders) reportCancelledOrders.textContent = cancelledOrders.length;
-    if (reportSalesNote) reportSalesNote.textContent = savedOrders.length ? "All recorded transactions" : "No data yet";
-    if (reportOrdersNote) reportOrdersNote.textContent = savedOrders.length ? "All recorded transactions" : "No data yet";
+    const reportPeriod = document.getElementById("reportPeriod")?.value || "Today";
+    if (reportSalesNote) reportSalesNote.textContent = savedOrders.length ? reportPeriod : "No data yet";
+    if (reportOrdersNote) reportOrdersNote.textContent = savedOrders.length ? reportPeriod : "No data yet";
     if (reportAverageOrderNote) reportAverageOrderNote.textContent = savedOrders.length ? "Per transaction" : "No data yet";
     if (reportCancelledNote) reportCancelledNote.textContent = savedOrders.length
         ? `${((cancelledOrders.length / savedOrders.length) * 100).toFixed(1)}% of orders`
@@ -1566,8 +2210,8 @@ function updateSalesReports() {
             ordersByDate[date] ||= { total: 0, completed: 0, cancelled: 0, sales: 0 };
             ordersByDate[date].total += 1;
             ordersByDate[date].completed += order.status === "Completed" ? 1 : 0;
-            ordersByDate[date].cancelled += order.status === "Cancelled" ? 1 : 0;
-            ordersByDate[date].sales += order.status === "Cancelled" ? 0 : Number(order.total || 0);
+            ordersByDate[date].cancelled += ["Cancelled", "Rejected"].includes(order.status) ? 1 : 0;
+            ordersByDate[date].sales += ["Cancelled", "Rejected", "Refunded"].includes(order.status) ? 0 : Number(order.total || 0);
         });
 
         Object.entries(ordersByDate).forEach(([date, summary]) => {
@@ -1608,18 +2252,21 @@ function updateSalesReports() {
 }
 
 function exportSalesReport() {
-    const storedOrders = readStoredData("foodHubOrders");
-    const orders = Array.isArray(storedOrders) ? storedOrders : [];
-    const activeOrders = orders.filter(order => order.status !== "Cancelled");
+    const orders = getOrdersForReport();
+    const activeOrders = orders.filter(order =>
+        !["Cancelled", "Rejected", "Refunded"].includes(order.status)
+    );
     const totalSales = activeOrders.reduce((sum, order) => sum + Number(order.total || 0), 0);
-    const cancelledOrders = orders.filter(order => order.status === "Cancelled").length;
+    const cancelledOrders = orders.filter(order =>
+        ["Cancelled", "Rejected"].includes(order.status)
+    ).length;
     const averageOrder = orders.length ? totalSales / orders.length : 0;
     const escapeCsv = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
     const formatDate = order => order.createdAt
         ? new Date(order.createdAt).toLocaleString("en-US")
         : "Current session";
     const rows = [
-        ["Sales Report"],
+        [`Sales Report — ${document.getElementById("reportPeriod")?.value || "Today"}`],
         ["Generated", new Date().toLocaleString("en-US")],
         [],
         ["Summary"],
@@ -1655,6 +2302,7 @@ function exportSalesReport() {
 }
 
 document.getElementById("exportSalesReport")?.addEventListener("click", exportSalesReport);
+document.getElementById("reportPeriod")?.addEventListener("change", updateSalesReports);
 
 function updateDashboard() {
     const savedOrders = readStoredData("foodHubOrders");
@@ -1664,8 +2312,8 @@ function updateDashboard() {
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     const yesterdayOrders = orders.filter(order => order.createdAt && new Date(order.createdAt).toDateString() === yesterday.toDateString());
-    const todaySales = todayOrders.filter(order => order.status !== "Cancelled").reduce((sum, order) => sum + Number(order.total || 0), 0);
-    const yesterdaySales = yesterdayOrders.filter(order => order.status !== "Cancelled").reduce((sum, order) => sum + Number(order.total || 0), 0);
+    const todaySales = todayOrders.filter(order => !["Cancelled", "Rejected", "Refunded"].includes(order.status)).reduce((sum, order) => sum + Number(order.total || 0), 0);
+    const yesterdaySales = yesterdayOrders.filter(order => !["Cancelled", "Rejected", "Refunded"].includes(order.status)).reduce((sum, order) => sum + Number(order.total || 0), 0);
     const completedOrders = orders.filter(order => order.status === "Completed").length;
     const lowStock = document.querySelectorAll("#inventoryTableBody .stock.low").length;
 
@@ -1722,29 +2370,77 @@ function updateDashboard() {
     const salesBars = document.getElementById("dashboardSalesBars");
 
     if (salesBars) {
-        const days = Array.from({ length: 7 }, (_, index) => {
-            const date = new Date();
-            date.setDate(date.getDate() - (6 - index));
-            return date;
-        });
-        const dailySales = days.map(date => orders
-            .filter(order => order.createdAt && new Date(order.createdAt).toDateString() === date.toDateString() && order.status !== "Cancelled")
-            .reduce((sum, order) => sum + Number(order.total || 0), 0));
-        const maxSales = Math.max(...dailySales, 1);
+        const period = document.getElementById("dashboardPeriod")?.value || "This Week";
+        const now = new Date();
+        let buckets;
 
-        salesBars.innerHTML = days.map((date, index) => `
+        if (period === "This Year") {
+            buckets = Array.from({ length: 12 }, (_, month) => ({
+                label: new Date(now.getFullYear(), month, 1).toLocaleDateString("en-US", { month: "short" }),
+                isCurrent: month === now.getMonth(),
+                matches: date => date.getFullYear() === now.getFullYear() && date.getMonth() === month
+            }));
+        } else if (period === "This Month") {
+            const weekCount = Math.ceil(new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() / 7);
+            buckets = Array.from({ length: weekCount }, (_, week) => ({
+                label: `Week ${week + 1}`,
+                isCurrent: Math.floor((now.getDate() - 1) / 7) === week,
+                matches: date => date.getFullYear() === now.getFullYear() &&
+                    date.getMonth() === now.getMonth() &&
+                    Math.floor((date.getDate() - 1) / 7) === week
+            }));
+        } else {
+            const weekStart = new Date(now);
+            weekStart.setHours(0, 0, 0, 0);
+            weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+            buckets = Array.from({ length: 7 }, (_, day) => {
+                const date = new Date(weekStart);
+                date.setDate(date.getDate() + day);
+                return {
+                    label: date.toLocaleDateString("en-US", { weekday: "short" }),
+                    isCurrent: date.toDateString() === now.toDateString(),
+                    matches: orderDate => orderDate.toDateString() === date.toDateString()
+                };
+            });
+        }
+
+        const bucketSales = buckets.map(bucket => orders
+            .filter(order => {
+                const orderDate = new Date(order.createdAt);
+                return !["Cancelled", "Rejected", "Refunded"].includes(order.status) &&
+                    !Number.isNaN(orderDate.getTime()) &&
+                    bucket.matches(orderDate);
+            })
+            .reduce((sum, order) => sum + Number(order.total || 0), 0));
+        const maxSales = Math.max(...bucketSales, 1);
+
+        salesBars.innerHTML = buckets.map((bucket, index) => `
             <div class="bar-container">
-                <div class="bar${index === 6 ? " today" : ""}" style="height:${(dailySales[index] / maxSales) * 90}%"></div>
-                <span>${date.toLocaleDateString("en-US", { weekday: "short" })}</span>
+                <div class="bar${bucket.isCurrent ? " today" : ""}" style="height:${(bucketSales[index] / maxSales) * 90}%"></div>
+                <span>${bucket.label}</span>
             </div>
         `).join("");
+
+        const subtitle = document.getElementById("dashboardSalesSubtitle");
+        if (subtitle) {
+            subtitle.textContent = `Sales performance for ${period.toLowerCase()}`;
+        }
     }
 }
 
-function clearPastOrders() {
-    const confirmed = confirm("Remove all past orders and saved Kitchen order history? Products and Inventory will not be affected.");
+document.getElementById("dashboardPeriod")?.addEventListener("change", updateDashboard);
+
+async function clearPastOrders() {
+    const confirmed = confirm("Remove unconfirmed order history? Confirmed orders are retained for sales and inventory audit.");
 
     if (!confirmed) {
+        return;
+    }
+
+    try {
+        await window.posBackend.deleteOrders();
+    } catch (error) {
+        showPOSSyncMessage(`Could not remove orders: ${error.message}`, "error");
         return;
     }
 
@@ -1758,20 +2454,17 @@ function clearPastOrders() {
     updateSalesReports();
 }
 
-function refreshAllOrders() {
-    removeOrderHistoryFromView();
-    restoreOrders();
-    restoreKitchenOrders();
-    restoreOrderStatuses();
-    updateTotalOrders();
-    updateSalesReports();
-    updateDashboard();
-    updateKitchenCounts();
+async function refreshAllOrders() {
+    const refreshed = await refreshOrdersFromBackend();
+    if (!refreshed) {
+        showPOSSyncMessage("Could not refresh orders from the database.", "error");
+    }
 }
 
 function removeOrderHistoryFromView() {
     document.getElementById("ordersTableBody")?.replaceChildren();
-    document.getElementById("newKitchenOrders")?.replaceChildren();
+    document.getElementById("preparingKitchenOrders")?.replaceChildren();
+    document.getElementById("servingKitchenOrders")?.replaceChildren();
     document.querySelectorAll("#dashboard table tbody tr").forEach(row => row.remove());
     document.querySelectorAll("#kitchen .kitchen-card").forEach(card => card.remove());
     Object.keys(pendingKitchenOrders).forEach(orderId => delete pendingKitchenOrders[orderId]);
@@ -1787,8 +2480,8 @@ function updateInventoryStats() {
 
     const rows = inventoryTableBody.querySelectorAll("tr.inventory-item-row");
     const totalItems = document.getElementById("inventoryTotalItems");
-    const lowStock = document.querySelector(".inventory-stat.warning strong");
-    const outOfStock = document.querySelector(".inventory-stat.danger strong");
+    const lowStock = document.getElementById("inventoryLowStockCount");
+    const outOfStock = document.getElementById("inventoryOutOfStockCount");
 
     if (totalItems) {
         totalItems.textContent = rows.length;
@@ -1837,6 +2530,7 @@ function showPOSSyncMessage(message, type = "") {
 
 function getInventoryData() {
     return Array.from(document.querySelectorAll("#inventoryTableBody tr.inventory-item-row")).map(row => ({
+        databaseId: row.dataset.databaseId || null,
         name: row.cells[0]?.textContent.trim() || "",
         category: row.cells[1]?.textContent.trim() || "",
         stock: Number(row.cells[2]?.textContent) || 0,
@@ -1848,7 +2542,6 @@ function getInventoryData() {
 function persistInventory() {
     const inventory = getInventoryData();
     writeStoredData("foodHubInventory", inventory);
-    void syncInventoryToBackend(inventory);
 }
 
 function createInventoryRow(item) {
@@ -1870,21 +2563,271 @@ function createInventoryRow(item) {
         </td>
     `;
 
+    if (item.databaseId != null) {
+        row.dataset.databaseId = item.databaseId;
+    }
+
     return row;
 }
 
+async function restoreInventoryMovements() {
+    const body = document.getElementById("inventoryMovementsBody");
+    if (!body || !window.posBackend?.getInventoryMovements) return;
+
+    try {
+        const movements = await window.posBackend.getInventoryMovements();
+        if (!Array.isArray(movements)) {
+            throw new Error("The inventory movement response was invalid.");
+        }
+
+        body.replaceChildren();
+        if (movements.length === 0) {
+            const row = body.insertRow();
+            const cell = row.insertCell();
+            cell.colSpan = 8;
+            cell.className = "empty-order";
+            cell.textContent = "No inventory movements yet.";
+            return;
+        }
+
+        movements.forEach(movement => {
+            const change = Number(movement.quantity_change);
+            const quantity = Number(movement.movement_quantity) || Math.abs(change);
+            const unit = movement.unit || "";
+            const row = body.insertRow();
+            row.insertCell().textContent = movement.item_name || "Inventory item";
+
+            const changeCell = row.insertCell();
+            const isWaste = movement.movement_type === "waste";
+            changeCell.className = isWaste
+                ? "movement-decrease"
+                : change >= 0 ? "movement-increase" : "movement-decrease";
+            changeCell.textContent = isWaste
+                ? `Waste ${quantity.toLocaleString()} ${unit}`.trim()
+                : `${change >= 0 ? "+" : "-"}${quantity.toLocaleString()} ${unit}`.trim();
+
+            row.insertCell().textContent = `${Number(movement.previous_stock).toLocaleString()} ${unit}`.trim();
+            row.insertCell().textContent = `${Number(movement.new_stock).toLocaleString()} ${unit}`.trim();
+            row.insertCell().textContent = movement.order_id == null
+                ? "—"
+                : `#${movement.order_id}`;
+            row.insertCell().textContent = movement.staff_name || "Unknown";
+            row.insertCell().textContent = String(movement.reason || "adjustment")
+                .replaceAll("_", " ");
+
+            const timestamp = new Date(movement.created_at);
+            row.insertCell().textContent = Number.isNaN(timestamp.getTime())
+                ? "Unknown date"
+                : timestamp.toLocaleString();
+        });
+    } catch (error) {
+        console.error("Could not load inventory movements:", error);
+        showPOSSyncMessage(`Could not load inventory movements: ${error.message}`, "error");
+    }
+}
+
+function updatePrepBatchOptions() {
+    const inventory = getInventoryData().filter(item => item.databaseId != null);
+    const output = document.getElementById("prepBatchOutput");
+    const outputUnit = document.getElementById("prepBatchOutputUnit");
+
+    if (output) {
+        const selected = output.value;
+        const preparedItems = inventory.filter(item =>
+            String(item.category || "").toLowerCase() === "prepared"
+        );
+        output.replaceChildren();
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = preparedItems.length
+            ? "Select prepared item"
+            : "No prepared inventory items";
+        output.appendChild(placeholder);
+
+        preparedItems.forEach(item => {
+            const option = document.createElement("option");
+            option.value = String(item.databaseId);
+            option.textContent = item.name;
+            option.dataset.unit = item.unit || "";
+            output.appendChild(option);
+        });
+
+        if (preparedItems.some(item => String(item.databaseId) === selected)) {
+            output.value = selected;
+        }
+    }
+
+    if (outputUnit) {
+        outputUnit.textContent = output?.selectedOptions[0]?.dataset.unit || "";
+    }
+
+    const inputContainer = document.getElementById("prepBatchInputs");
+    if (inputContainer && !inputContainer.children.length && inventory.length) {
+        addPrepBatchInputRow();
+    }
+}
+
+function addPrepBatchInputRow() {
+    const container = document.getElementById("prepBatchInputs");
+    if (!container) return;
+
+    const inventory = getInventoryData().filter(item => item.databaseId != null);
+    const row = document.createElement("div");
+    row.className = "prep-batch-input-row";
+
+    const ingredientLabel = document.createElement("label");
+    ingredientLabel.textContent = "Ingredient";
+    const ingredientSelect = document.createElement("select");
+    ingredientSelect.required = true;
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = inventory.length ? "Select ingredient" : "No inventory items";
+    ingredientSelect.appendChild(placeholder);
+    inventory.forEach(item => {
+        const option = document.createElement("option");
+        option.value = String(item.databaseId);
+        option.textContent = `${item.name} (${item.stock} ${item.unit})`;
+        option.dataset.unit = item.unit || "";
+        ingredientSelect.appendChild(option);
+    });
+    ingredientLabel.appendChild(ingredientSelect);
+
+    const quantityLabel = document.createElement("label");
+    quantityLabel.textContent = "Quantity used";
+    const quantityInput = document.createElement("input");
+    quantityInput.type = "number";
+    quantityInput.min = "0.000001";
+    quantityInput.step = "any";
+    quantityInput.required = true;
+    quantityLabel.appendChild(quantityInput);
+
+    const unitLabel = document.createElement("label");
+    unitLabel.textContent = "Unit";
+    const unitInput = document.createElement("input");
+    unitInput.type = "text";
+    unitInput.required = true;
+    unitInput.setAttribute("aria-label", "Ingredient quantity unit");
+    unitLabel.appendChild(unitInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "small-btn";
+    removeButton.textContent = "Remove";
+    removeButton.addEventListener("click", () => row.remove());
+
+    ingredientSelect.addEventListener("change", () => {
+        unitInput.value =
+            ingredientSelect.selectedOptions[0]?.dataset.unit || "";
+    });
+
+    row.append(ingredientLabel, quantityLabel, unitLabel, removeButton);
+    container.appendChild(row);
+}
+
+async function submitPrepBatch(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submitButton = document.getElementById("submitPrepBatch");
+    const output = document.getElementById("prepBatchOutput");
+    const outputUnit = output?.selectedOptions[0]?.dataset.unit || "";
+    const inputs = Array.from(
+        document.querySelectorAll("#prepBatchInputs .prep-batch-input-row")
+    ).map(row => ({
+        inventory_id: row.querySelector("select")?.value,
+        quantity: row.querySelector('input[type="number"]')?.value,
+        unit: row.querySelector('input[type="text"]')?.value.trim()
+    }));
+
+    if (!output?.value || !inputs.length || inputs.some(item =>
+        !item.inventory_id || !item.quantity || !item.unit ||
+        item.inventory_id === output.value
+    )) {
+        setMovementMessage(
+            "prepBatchMessage",
+            "Select the prepared output and enter every raw ingredient used. The output cannot also be a raw input.",
+            "error"
+        );
+        return;
+    }
+
+    if (!window.posBackend?.recordPrepBatch) {
+        setMovementMessage(
+            "prepBatchMessage",
+            "The shared inventory database is unavailable. The batch was not recorded.",
+            "error"
+        );
+        return;
+    }
+
+    const batchPayload = {
+        staff_id: Number(document.getElementById("prepBatchStaff").value),
+        output_inventory_id: Number(output.value),
+        output_quantity: document.getElementById("prepBatchOutputQuantity").value,
+        output_unit: outputUnit,
+        inputs,
+        notes: document.getElementById("prepBatchNotes").value.trim()
+    };
+    batchPayload.request_key = getIdempotencyKey(
+        "foodHubPendingPrepBatch",
+        batchPayload
+    );
+
+    submitButton.disabled = true;
+    try {
+        const result = await window.posBackend.recordPrepBatch(batchPayload);
+        const inventoryRefreshed = await restoreInventory();
+        if (!inventoryRefreshed) {
+            showPOSSyncMessage(
+                "The prep batch was recorded, but the inventory display could not refresh.",
+                "error"
+            );
+        }
+        form.reset();
+        document.getElementById("prepBatchInputs").replaceChildren();
+        addPrepBatchInputRow();
+        updatePrepBatchOptions();
+        writeStoredData("foodHubPendingPrepBatch", null);
+        setMovementMessage(
+            "prepBatchMessage",
+            `Prep batch ${result.prep_batch_id} recorded; stock balances have been updated.`
+        );
+    } catch (error) {
+        const shortages = error.data?.shortages;
+        const shortageMessage = Array.isArray(shortages)
+            ? shortages.map(item =>
+                `${item.item_name}: need ${item.required} ${item.unit}, have ${item.available} ${item.unit}`
+            ).join("; ")
+            : "";
+        setMovementMessage(
+            "prepBatchMessage",
+            [error.message, shortageMessage].filter(Boolean).join(" "),
+            "error"
+        );
+    } finally {
+        submitButton.disabled = false;
+    }
+}
+
 async function restoreInventory() {
-    await loadRelationalInventory();
+    const inventoryEditor = document.getElementById("inventoryEditorModal");
+    if (inventoryEditor && !inventoryEditor.classList.contains("hidden")) {
+        return false;
+    }
+
+    const inventoryLoaded = await loadRelationalInventory();
+    if (inventoryEditor && !inventoryEditor.classList.contains("hidden")) {
+        return inventoryLoaded;
+    }
 
     const storedInventory = readStoredData("foodHubInventory");
     const inventoryTableBody = document.getElementById("inventoryTableBody");
 
     if (!inventoryTableBody) {
-        return;
+        return inventoryLoaded;
     }
 
     inventoryTableBody.innerHTML = "";
-    const savedItems = Array.isArray(storedInventory) && storedInventory.length ? storedInventory : defaultInventoryIngredients;
+    const savedItems = Array.isArray(storedInventory) ? storedInventory : [];
     const groupedIngredients = new Map();
 
     savedItems.forEach(item => {
@@ -1904,7 +2847,10 @@ async function restoreInventory() {
     });
 
     writeStoredData("foodHubInventory", savedItems);
+    updatePrepBatchOptions();
     updateInventoryStats();
+    await restoreInventoryMovements();
+    return inventoryLoaded;
 }
 
 function openInventoryEditor() {
@@ -1954,7 +2900,7 @@ function closeInventoryEditor() {
     editingInventoryRow = null;
 }
 
-function saveInventoryItem() {
+async function saveInventoryItem() {
     const name = document.getElementById("inventoryNameInput").value.trim();
     const category = document.getElementById("inventoryCategoryInput").value.trim();
     const stock = Number(document.getElementById("inventoryStockInput").value);
@@ -1967,6 +2913,7 @@ function saveInventoryItem() {
     }
 
     const inventoryItem = {
+        databaseId: editingInventoryRow?.dataset.databaseId || null,
         name,
         category,
         stock,
@@ -1974,36 +2921,157 @@ function saveInventoryItem() {
         reorderLevel
     };
 
-    if (editingInventoryRow) {
-        const replacementRow = createInventoryRow(inventoryItem);
-        editingInventoryRow.replaceWith(replacementRow);
-    } else {
-        document.getElementById("inventoryTableBody")?.appendChild(createInventoryRow(inventoryItem));
-    }
+    const saveButton = document.querySelector("#inventoryEditorModal .primary-btn");
+    if (saveButton?.disabled) return;
 
-    persistInventory();
-    updateInventoryStats();
-    closeInventoryEditor();
+    if (saveButton) saveButton.disabled = true;
+    try {
+        const savedItem = await saveInventoryItemToBackend(inventoryItem);
+        const replacementRow = createInventoryRow(savedItem);
+
+        if (editingInventoryRow) {
+            editingInventoryRow.replaceWith(replacementRow);
+        } else {
+            document.getElementById("inventoryTableBody")?.appendChild(replacementRow);
+        }
+
+        persistInventory();
+        updateInventoryStats();
+        closeInventoryEditor();
+        showPOSSyncMessage("Inventory item saved successfully.");
+    } catch (error) {
+        showPOSSyncMessage(`Could not save inventory item: ${error.message}`, "error");
+    } finally {
+        if (saveButton) saveButton.disabled = false;
+    }
 }
 
-function removeInventoryRow(button) {
+async function removeInventoryRow(button) {
     const row = button.closest("tr");
 
     if (row && confirm(`Remove ${row.cells[0].textContent.trim()} from inventory?`)) {
+        try {
+            if (row.dataset.databaseId) {
+                await window.posBackend.deleteInventory(row.dataset.databaseId);
+            }
+        } catch (error) {
+            showPOSSyncMessage(`Could not remove inventory item: ${error.message}`, "error");
+            return;
+        }
+
         row.remove();
+        const previousRow = row.previousElementSibling;
+        if (previousRow?.classList.contains("inventory-category-row") &&
+            !previousRow.nextElementSibling?.classList.contains("inventory-item-row")) {
+            previousRow.remove();
+        }
         persistInventory();
         updateInventoryStats();
     }
 }
 
-function removeAllInventoryItems() {
+async function removeAllInventoryItems() {
     if (!confirm("Remove all inventory items? Products and Orders will not be affected.")) {
+        return;
+    }
+
+    const databaseIds = Array.from(
+        document.querySelectorAll("#inventoryTableBody tr.inventory-item-row[data-database-id]")
+    ).map(row => row.dataset.databaseId);
+
+    try {
+        await Promise.all(databaseIds.map(id => window.posBackend.deleteInventory(id)));
+    } catch (error) {
+        showPOSSyncMessage(`Could not remove all inventory items: ${error.message}`, "error");
         return;
     }
 
     document.getElementById("inventoryTableBody")?.replaceChildren();
     persistInventory();
     updateInventoryStats();
+}
+
+function productDraftMatchesEditor(draft, card, isNew) {
+    if (!draft || (draft.mode === "new") !== isNew) {
+        return false;
+    }
+
+    return isNew
+        ? true
+        : productsMatch(draft, {
+            databaseId: card?.dataset.databaseId || null,
+            name: card?.dataset.productName || ""
+        });
+}
+
+function applyProductEditorDraft(card, isNew) {
+    const draft = readStoredData(productEditorDraftKey);
+    if (!productDraftMatchesEditor(draft, card, isNew)) {
+        return false;
+    }
+
+    document.getElementById("productNameInput").value = draft.name || "";
+    document.getElementById("productPriceInput").value = draft.price ?? "";
+    document.getElementById("productCategoryInput").value = draft.category || "Lomi";
+    document.getElementById("productDescriptionInput").value = draft.description || "";
+    document.getElementById("productRecipeInput").value = draft.recipeText || "";
+    document.getElementById("productAvailableInput").checked = draft.available !== false;
+    editingProductImage = draft.image || "";
+    editingProductImagePromise = Promise.resolve(editingProductImage);
+    return true;
+}
+
+function persistProductEditorDraft() {
+    const modal = document.getElementById("productEditorModal");
+    if (!modal || modal.classList.contains("hidden") || productSaveInProgress) {
+        return;
+    }
+
+    writeStoredData(productEditorDraftKey, {
+        mode: editingProductCard ? "edit" : "new",
+        databaseId: editingProductCard?.dataset.databaseId || null,
+        originalName: editingProductCard?.dataset.productName || "",
+        name: document.getElementById("productNameInput").value,
+        price: document.getElementById("productPriceInput").value,
+        category: document.getElementById("productCategoryInput").value,
+        description: document.getElementById("productDescriptionInput").value,
+        recipeText: document.getElementById("productRecipeInput").value,
+        available: document.getElementById("productAvailableInput").checked,
+        image: editingProductImage ||
+            editingProductCard?.querySelector(".food-picture img")?.src ||
+            ""
+    });
+}
+
+function restoreProductEditorDraft() {
+    const modal = document.getElementById("productEditorModal");
+    if (!modal || !modal.classList.contains("hidden")) {
+        return;
+    }
+
+    const draft = readStoredData(productEditorDraftKey);
+    if (!draft) {
+        return;
+    }
+
+    if (draft.mode === "new") {
+        openNewProductEditor();
+        return;
+    }
+
+    const card = Array.from(
+        document.querySelectorAll(".product-management .product-card")
+    ).find(productCard => productDraftMatchesEditor(draft, productCard, false));
+
+    if (!card) {
+        showPOSSyncMessage(
+            "An unsaved product edit is being kept on this device, but its product is not loaded yet.",
+            "error"
+        );
+        return;
+    }
+
+    openProductEditor(card.querySelector(".edit-product"));
 }
 
 function openProductEditor(button) {
@@ -2013,20 +3081,33 @@ function openProductEditor(button) {
         return;
     }
 
+    const draft = readStoredData(productEditorDraftKey);
+    if (draft && !productDraftMatchesEditor(draft, card, false)) {
+        showPOSSyncMessage(
+            "Finish or cancel the saved product draft before editing another product.",
+            "error"
+        );
+        return;
+    }
+
     editingProductCard = card;
     editingProductImage = card.querySelector(".food-picture img")?.src || "";
     editingProductImagePromise = Promise.resolve(editingProductImage);
     document.getElementById("productNameInput").value = card.dataset.productName || "";
     document.getElementById("productPriceInput").value = card.querySelector(".food-bottom strong")?.textContent.replace("₱", "") || "";
-    const currentCategory = card.querySelector(".product-category")?.textContent.trim() || "Lomi";
-    const categoryOption = Array.from(document.getElementById("productCategoryInput").options)
+    const categorySelect = document.getElementById("productCategoryInput");
+    const currentCategory = card.dataset.productCategory ||
+        card.querySelector(".product-category")?.textContent.trim() ||
+        "Lomi";
+    const categoryOption = Array.from(categorySelect.options)
         .find(option => option.value.toLowerCase() === currentCategory.toLowerCase());
-    document.getElementById("productCategoryInput").value = categoryOption?.value || "Lomi";
+    categorySelect.value = categoryOption?.value || "Lomi";
     document.getElementById("productDescriptionInput").value = card.querySelector(".food-info p")?.textContent || "";
     document.getElementById("productRecipeInput").value = formatProductRecipe(card.recipe || {});
     document.getElementById("productAvailableInput").checked = card.dataset.productAvailable !== "false";
     document.getElementById("productImageInput").value = "";
     document.getElementById("productEditorTitle").textContent = "Edit Product";
+    applyProductEditorDraft(card, false);
 
     const modal = document.getElementById("productEditorModal");
     modal.classList.remove("hidden");
@@ -2034,6 +3115,15 @@ function openProductEditor(button) {
 }
 
 function openNewProductEditor() {
+    const draft = readStoredData(productEditorDraftKey);
+    if (draft && !productDraftMatchesEditor(draft, null, true)) {
+        showPOSSyncMessage(
+            "Finish or cancel the saved product draft before adding another product.",
+            "error"
+        );
+        return;
+    }
+
     editingProductCard = null;
     editingProductImage = "";
     editingProductImagePromise = Promise.resolve("");
@@ -2045,6 +3135,7 @@ function openNewProductEditor() {
     document.getElementById("productAvailableInput").checked = true;
     document.getElementById("productImageInput").value = "";
     document.getElementById("productEditorTitle").textContent = "Add Product";
+    applyProductEditorDraft(null, true);
 
     const modal = document.getElementById("productEditorModal");
     modal.classList.remove("hidden");
@@ -2052,31 +3143,33 @@ function openNewProductEditor() {
 }
 
 function formatProductRecipe(recipe) {
-    const inventoryByKey = new Map(
-        getInventoryData().map(item => [
-            normalizeInventoryItemKey(item.name),
-            item.name
-        ])
-    );
+    const inventoryByKey = new Map(getInventoryData().map(item => [
+        normalizeInventoryItemKey(item.name),
+        item
+    ]));
 
     return Object.entries(recipe)
         .map(([itemKey, amount]) => {
-            const itemName = inventoryByKey.get(itemKey) ||
-                itemKey.replaceAll("_", " ");
+            const inventoryItem = inventoryByKey.get(itemKey);
+            const itemName = inventoryItem?.name || itemKey.replaceAll("_", " ");
+            const quantity = typeof amount === "object" && amount !== null
+                ? amount.quantity
+                : amount;
+            const unit = typeof amount === "object" && amount !== null
+                ? amount.unit
+                : inventoryItem?.unit;
 
-            return `${itemName}: ${amount}`;
+            return `${itemName}: ${quantity}${unit ? ` ${unit}` : ""}`;
         })
         .join("\n");
 }
 
 function parseProductRecipe(value) {
     const recipe = {};
-    const inventoryByKey = new Map(
-        getInventoryData().map(item => [
-            normalizeInventoryItemKey(item.name),
-            item.name
-        ])
-    );
+    const inventoryByKey = new Map(getInventoryData().map(item => [
+        normalizeInventoryItemKey(item.name),
+        item
+    ]));
 
     for (const [index, rawLine] of value.split(/\r?\n/).entries()) {
         const line = rawLine.trim();
@@ -2093,23 +3186,47 @@ function parseProductRecipe(value) {
 
         const itemName = line.slice(0, separatorIndex).trim();
         const itemKey = normalizeInventoryItemKey(itemName);
-        const amount = Number(line.slice(separatorIndex + 1).trim());
+        const quantityMatch = line.slice(separatorIndex + 1).trim()
+            .match(/^([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)?$/);
+        const amount = Number(quantityMatch?.[1]);
 
         if (!itemKey || !Number.isFinite(amount) || amount <= 0) {
             throw new Error(`Line ${index + 1} needs an ingredient name and an amount greater than zero.`);
         }
 
-        if (!inventoryByKey.has(itemKey)) {
+        const inventoryItem = inventoryByKey.get(itemKey);
+        if (!inventoryItem) {
             throw new Error(`"${itemName}" is not in Inventory. Add the ingredient there first.`);
         }
 
-        recipe[itemKey] = (recipe[itemKey] || 0) + amount;
+        const unit = quantityMatch?.[2] || inventoryItem.unit;
+        if (!unit) {
+            throw new Error(`Set a unit for "${inventoryItem.name}" in Inventory or include one in the recipe.`);
+        }
+        if (recipe[itemKey]) {
+            throw new Error(`Use only one recipe line for "${inventoryItem.name}".`);
+        }
+
+        recipe[itemKey] = { quantity: amount, unit };
+    }
+
+    if (Object.keys(recipe).length === 0) {
+        throw new Error("Add at least one inventory ingredient to the product recipe.");
     }
 
     return recipe;
 }
 
 function closeProductEditor() {
+    if (productSaveInProgress) {
+        return;
+    }
+
+    const draft = readStoredData(productEditorDraftKey);
+    if (productDraftMatchesEditor(draft, editingProductCard, !editingProductCard)) {
+        localStorage.removeItem(productEditorDraftKey);
+    }
+
     const modal = document.getElementById("productEditorModal");
 
     if (modal) {
@@ -2135,6 +3252,7 @@ if (productImageInput) {
             const reader = new FileReader();
             reader.onload = event => {
                 editingProductImage = event.target.result;
+                persistProductEditorDraft();
                 resolve(editingProductImage);
             };
             reader.onerror = () => resolve(editingProductImage);
@@ -2143,17 +3261,27 @@ if (productImageInput) {
     });
 }
 
-function updatePosProductCard(oldName, newName, price, available, image) {
+document.getElementById("productEditorModal")?.addEventListener(
+    "input",
+    persistProductEditorDraft
+);
+document.getElementById("productEditorModal")?.addEventListener(
+    "change",
+    persistProductEditorDraft
+);
+
+function updatePosProductCard(oldName, newName, price, available, image, category) {
     document.querySelectorAll("#pos .food-card").forEach(card => {
         const productName = card.querySelector("h3")?.textContent.trim();
 
         if (productName === oldName) {
             card.querySelector("h3").textContent = newName;
             card.querySelector(".food-bottom strong").textContent = `₱${price.toFixed(2)}`;
+            card.dataset.productCategory = category;
             if (image) {
                 card.querySelector(".food-picture").innerHTML = `<img src="${image}" alt="${newName}">`;
             }
-            attachProductImageFallback(card, card.dataset.productCategory || "Lomi");
+            attachProductImageFallback(card, category || "Lomi");
             card.setAttribute("onclick", `addItem(${JSON.stringify(newName)}, ${price})`);
             card.classList.toggle("product-unavailable", !available);
             card.setAttribute("aria-disabled", String(!available));
@@ -2162,102 +3290,165 @@ function updatePosProductCard(oldName, newName, price, available, image) {
 }
 
 async function saveProductChanges() {
-    const oldName = editingProductCard?.dataset.productName || "";
-    const name = document.getElementById("productNameInput").value.trim();
-    const price = Number(document.getElementById("productPriceInput").value);
-    const selectedCategory = document.getElementById("productCategoryInput").value;
-    const originalCategory = editingProductCard?.querySelector(".product-category")?.textContent.trim() || "";
-    const category = selectedCategory || originalCategory || "Lomi";
-    const image = await editingProductImagePromise;
-    const description = document.getElementById("productDescriptionInput").value.trim();
-    const available = document.getElementById("productAvailableInput").checked;
-    let recipe;
-
-    if (!name || !Number.isFinite(price) || price < 0) {
-        alert("Enter a product name and a valid price.");
+    if (productSaveInProgress) {
         return;
+    }
+
+    const cardBeingEdited = editingProductCard;
+    const saveButton = document.querySelector("#productEditorModal .payment-modal-actions .primary-btn");
+    const saveButtonLabel = saveButton?.textContent;
+    productSaveInProgress = true;
+    if (saveButton) {
+        saveButton.disabled = true;
+        saveButton.textContent = "Saving...";
     }
 
     try {
-        recipe = parseProductRecipe(document.getElementById("productRecipeInput").value);
-    } catch (error) {
-        alert(error.message);
-        return;
-    }
+        const oldName = cardBeingEdited?.dataset.productName || "";
+        const name = document.getElementById("productNameInput").value.trim();
+        const price = Number(document.getElementById("productPriceInput").value);
+        const selectedCategory = document.getElementById("productCategoryInput").value;
+        const originalCategory = cardBeingEdited?.dataset.productCategory ||
+            cardBeingEdited?.querySelector(".product-category")?.textContent.trim() ||
+            "";
+        const category = selectedCategory || originalCategory || "Lomi";
+        const image = await editingProductImagePromise;
+        const description = document.getElementById("productDescriptionInput").value.trim();
+        const available = document.getElementById("productAvailableInput").checked;
+        let recipe;
 
-    if (!editingProductCard) {
-        const productCard = createProductCard(
+        if (!name || !Number.isFinite(price) || price < 0) {
+            alert("Enter a product name and a valid price.");
+            return;
+        }
+
+        try {
+            const recipeInput = document.getElementById("productRecipeInput").value;
+            const originalRecipe = cardBeingEdited?.recipe || {};
+            recipe = cardBeingEdited &&
+                recipeInput.trim() === formatProductRecipe(originalRecipe).trim()
+                ? originalRecipe
+                : parseProductRecipe(recipeInput);
+        } catch (error) {
+            alert(error.message);
+            return;
+        }
+
+        const product = {
+            databaseId: cardBeingEdited?.dataset.databaseId || null,
+            originalName: oldName,
             name,
             price,
             category,
             description,
             available,
-            image,
+            image: image || cardBeingEdited?.querySelector(".food-picture img")?.src || "",
             recipe
-        );
-        let categoryGrid = Array.from(document.querySelectorAll(".product-category-group")).find(group =>
-            group.querySelector("h2")?.textContent.toLowerCase() === category.toLowerCase()
-        )?.querySelector(".product-category-grid");
-
-        if (!categoryGrid) {
-            const categoryGroup = document.createElement("section");
-            categoryGroup.className = "product-category-group";
-            categoryGroup.innerHTML = `<h2>${category}</h2><div class="product-category-grid"></div>`;
-            document.querySelector(".product-management")?.appendChild(categoryGroup);
-            categoryGrid = categoryGroup.querySelector(".product-category-grid");
+        };
+        if (!saveProductLocally(product)) {
+            showPOSSyncMessage(
+                "Could not save this product in browser storage. The edit is still open; free browser storage and try again.",
+                "error"
+            );
+            return;
         }
 
-        categoryGrid?.appendChild(productCard);
-        const posCard = createPosProductCard(name, price, category, description, available, image);
-        document.querySelector("#pos .food-grid")?.appendChild(posCard);
-        productAvailability[name] = available;
+        if (!cardBeingEdited) {
+            const productCard = createProductCard(
+                name,
+                price,
+                category,
+                description,
+                available,
+                image,
+                recipe
+            );
+            if (product.databaseId != null) {
+                productCard.dataset.databaseId = product.databaseId;
+            }
+            let categoryGrid = Array.from(document.querySelectorAll(".product-category-group")).find(group =>
+                group.querySelector("h2")?.textContent.toLowerCase() === category.toLowerCase()
+            )?.querySelector(".product-category-grid");
+
+            if (!categoryGrid) {
+                const categoryGroup = document.createElement("section");
+                categoryGroup.className = "product-category-group";
+                categoryGroup.innerHTML = `<h2>${category}</h2><div class="product-category-grid"></div>`;
+                document.querySelector(".product-management")?.appendChild(categoryGroup);
+                categoryGrid = categoryGroup.querySelector(".product-category-grid");
+            }
+
+            categoryGrid?.appendChild(productCard);
+            const posCard = createPosProductCard(name, price, category, description, available, image);
+            if (product.databaseId != null) {
+                posCard.dataset.databaseId = product.databaseId;
+            }
+            document.querySelector("#pos .food-grid")?.appendChild(posCard);
+            productAvailability[name] = available;
+        } else {
+            cardBeingEdited.dataset.productName = name;
+            cardBeingEdited.dataset.productCategory = category;
+            cardBeingEdited.dataset.productAvailable = String(available);
+            if (product.databaseId != null) {
+                cardBeingEdited.dataset.databaseId = product.databaseId;
+            }
+            cardBeingEdited.recipe = recipe;
+            cardBeingEdited.querySelector(".product-category").textContent = category.toUpperCase();
+            cardBeingEdited.querySelector(".food-info h3").textContent = name;
+            cardBeingEdited.querySelector(".food-info p").textContent = description;
+            cardBeingEdited.querySelector(".food-bottom strong").textContent = `₱${price.toFixed(2)}`;
+            if (image) {
+                cardBeingEdited.querySelector(".food-picture").innerHTML = `<img src="${image}" alt="${name}">`;
+            }
+            attachProductImageFallback(cardBeingEdited, category);
+
+            const availabilityLabel = cardBeingEdited.querySelector(".product-availability");
+            availabilityLabel.textContent = available ? "Available" : "Not available";
+            availabilityLabel.classList.toggle("available", available);
+            availabilityLabel.classList.toggle("unavailable", !available);
+
+            delete productAvailability[oldName];
+            productAvailability[name] = available;
+
+            const currentCategoryGroup = cardBeingEdited.closest(".product-category-group");
+            const targetCategoryGroup = Array.from(document.querySelectorAll(".product-category-group")).find(group =>
+                group.querySelector("h2")?.textContent.toLowerCase() === category.toLowerCase()
+            );
+
+            if (currentCategoryGroup && targetCategoryGroup && currentCategoryGroup !== targetCategoryGroup) {
+                targetCategoryGroup.querySelector(".product-category-grid")?.appendChild(cardBeingEdited);
+
+                if (!currentCategoryGroup.querySelector(".product-card")) {
+                    currentCategoryGroup.remove();
+                }
+            }
+
+            updatePosProductCard(oldName, name, price, available, image, category);
+        }
+
         persistProducts();
+        showPOSSyncMessage("Product saved on this device. Syncing to the shared database.");
+        productSaveInProgress = false;
+        if (saveButton) {
+            saveButton.disabled = false;
+            saveButton.textContent = saveButtonLabel;
+        }
         closeProductEditor();
-        return;
-    }
-
-    editingProductCard.dataset.productName = name;
-    editingProductCard.dataset.productAvailable = String(available);
-    editingProductCard.recipe = recipe;
-    editingProductCard.querySelector(".product-category").textContent = category.toUpperCase();
-    editingProductCard.querySelector(".food-info h3").textContent = name;
-    editingProductCard.querySelector(".food-info p").textContent = description;
-    editingProductCard.querySelector(".food-bottom strong").textContent = `₱${price.toFixed(2)}`;
-    if (image) {
-        editingProductCard.querySelector(".food-picture").innerHTML = `<img src="${image}" alt="${name}">`;
-    }
-    attachProductImageFallback(editingProductCard, category);
-
-    const availabilityLabel = editingProductCard.querySelector(".product-availability");
-    availabilityLabel.textContent = available ? "Available" : "Not available";
-    availabilityLabel.classList.toggle("available", available);
-    availabilityLabel.classList.toggle("unavailable", !available);
-
-    delete productAvailability[oldName];
-    productAvailability[name] = available;
-
-    const currentCategoryGroup = editingProductCard.closest(".product-category-group");
-    const targetCategoryGroup = Array.from(document.querySelectorAll(".product-category-group")).find(group =>
-        group.querySelector("h2")?.textContent.toLowerCase() === category.toLowerCase()
-    );
-
-    if (currentCategoryGroup && targetCategoryGroup && currentCategoryGroup !== targetCategoryGroup) {
-        targetCategoryGroup.querySelector(".product-category-grid")?.appendChild(editingProductCard);
-
-        if (!currentCategoryGroup.querySelector(".product-card")) {
-            currentCategoryGroup.remove();
+        void retryPendingProductSync(true);
+    } finally {
+        productSaveInProgress = false;
+        if (saveButton) {
+            saveButton.disabled = false;
+            saveButton.textContent = saveButtonLabel;
         }
     }
-
-    updatePosProductCard(oldName, name, price, available, image);
-    persistProducts();
-    closeProductEditor();
 }
 
 function createProductCard(name, price, category, description, available, image, recipe = {}) {
     const card = document.createElement("div");
     card.className = "food-card product-card";
     card.dataset.productName = name;
+    card.dataset.productCategory = category;
     card.dataset.productAvailable = String(available);
     card.recipe = recipe;
     card.innerHTML = `
@@ -2385,20 +3576,18 @@ function addItem(name, price) {
         return;
     }
 
+    const product = getProductData().find(item => item.name === name);
     const existingItem = cart.find(item => item.name === name);
 
     if (existingItem) {
-
         existingItem.quantity++;
-
     } else {
-
         cart.push({
             name: name,
             price: price,
-            quantity: 1
+            quantity: 1,
+            databaseId: product?.databaseId || null
         });
-
     }
 
     renderCart();
@@ -2595,6 +3784,14 @@ function closePaymentModal() {
 
     modal.classList.add("hidden");
     modal.setAttribute("aria-hidden", "true");
+    if (editingConfirmedOrder) {
+        editingConfirmedOrder = null;
+        cart = [];
+        renderCart();
+        document.getElementById("confirmPaymentBtn").textContent =
+            "Confirm Order & Payment";
+    }
+    document.querySelector(".payment-options").hidden = false;
 }
 
 
@@ -2700,35 +3897,191 @@ function printReceipt() {
     printWindow.print();
 }
 
-function confirmPayment() {
+function getIdempotencyKey(storageKey, payload) {
+    const fingerprint = JSON.stringify(payload);
+    const stored = readStoredData(storageKey);
+    if (stored?.fingerprint === fingerprint && stored.key) {
+        return stored.key;
+    }
+
+    let key;
+    if (window.crypto?.randomUUID) {
+        key = window.crypto.randomUUID();
+    } else {
+        key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+    writeStoredData(storageKey, { key, fingerprint });
+    return key;
+}
+
+async function confirmPayment() {
+    const editingOrder = editingConfirmedOrder;
     if (cart.length === 0) {
         alert("Please add items to the order first.");
         return;
     }
 
+    if (orderConfirmationInProgress) return;
+
+    const staffId = document.getElementById("confirmingStaff")?.value;
+    if (!staffId) {
+        alert("Select the staff member completing this order.");
+        document.getElementById("confirmingStaff")?.focus();
+        return;
+    }
+
+    if (
+        (editingOrder && !window.posBackend?.replaceOrderItems) ||
+        (!editingOrder && !window.posBackend?.confirmOrder)
+    ) {
+        alert("The shared restaurant database is unavailable. The order was not saved and inventory was not changed.");
+        return;
+    }
+
     const order = {
-        id: `#${nextOrderNumber}`,
-        createdAt: new Date().toISOString(),
-        type: getCurrentOrderTypeLabel(),
-        table: document.querySelector(".table-select select")?.value || "—",
+        id: editingOrder?.id || `#${nextOrderNumber}`,
+        databaseId: editingOrder?.databaseId || null,
+        createdAt: editingOrder?.createdAt || new Date().toISOString(),
+        type: editingOrder?.type || getCurrentOrderTypeLabel(),
+        table: editingOrder?.table ||
+            document.querySelector(".table-select select")?.value || "—",
         items: cart.map(item => ({ ...item })),
-        deliveryFee: getDeliveryFee(),
-        total: cart.reduce((sum, item) => sum + item.price * item.quantity, 0) + (getDeliveryFee() || 0),
+        deliveryFee: editingOrder ? editingOrder.deliveryFee : getDeliveryFee(),
+        total: cart.reduce((sum, item) => sum + item.price * item.quantity, 0) +
+            (editingOrder?.deliveryFee || getDeliveryFee() || 0),
         status: "New",
-        paymentMethod: selectedPaymentMethod,
-        deliveryChannel: document.querySelector(".type-btn.active")?.dataset.orderType === "delivery" ? selectedDeliveryChannel : null,
-        deliveryOrderNumber: document.querySelector(".type-btn.active")?.dataset.orderType === "delivery" ? document.getElementById("deliveryOrderNumber")?.value.trim() : null
+        paymentMethod: editingOrder?.paymentMethod || selectedPaymentMethod,
+        deliveryChannel: editingOrder
+            ? editingOrder.deliveryChannel
+            : document.querySelector(".type-btn.active")?.dataset.orderType === "delivery"
+                ? selectedDeliveryChannel
+                : null,
+        deliveryOrderNumber: editingOrder
+            ? editingOrder.deliveryOrderNumber
+            : document.querySelector(".type-btn.active")?.dataset.orderType === "delivery"
+                ? document.getElementById("deliveryOrderNumber")?.value.trim()
+                : null
     };
 
-    addKitchenOrder(order);
-    addOrderToOrders(order);
+    const payload = {
+        order_type: order.type,
+        table_number: order.table,
+        delivery_fee: order.deliveryFee,
+        total: order.total,
+        payment_method: order.paymentMethod,
+        delivery_channel: order.deliveryChannel,
+        delivery_order_number: order.deliveryOrderNumber,
+        staff_id: Number(staffId),
+        items: order.items.map(item => ({
+            product_id: item.databaseId ? Number(item.databaseId) : null,
+            product_name: item.name,
+            price: Number(item.price),
+            quantity: Number(item.quantity)
+        }))
+    };
+    const confirmButton = document.getElementById("confirmPaymentBtn");
+    orderConfirmationInProgress = true;
+    if (confirmButton) {
+        confirmButton.disabled = true;
+        confirmButton.textContent = editingOrder
+            ? "Saving Changes…"
+            : "Confirming…";
+    }
 
-    nextOrderNumber += 1;
-    saveNextOrderNumber();
-    resetCurrentOrder();
+    try {
+        const result = editingOrder
+            ? await window.posBackend.replaceOrderItems(
+                editingOrder.databaseId,
+                {
+                    items: payload.items,
+                    staff_id: Number(staffId)
+                }
+            )
+            : await window.posBackend.confirmOrder({
+                ...payload,
+                confirmation_key: getIdempotencyKey(
+                    "foodHubPendingOrderConfirmation",
+                    payload
+                )
+            });
+        if (
+            !result?.success ||
+            result.order_id == null ||
+            (!editingOrder && result.order_number == null)
+        ) {
+            throw new Error("The database did not save the order.");
+        }
 
-    closePaymentModal();
-    openReceiptModal(order);
+        order.databaseId = result.order_id;
+        if (!editingOrder) {
+            order.id = `#${result.order_number}`;
+        }
+        order.total = Number(result.total);
+        order.status = result.status || "New";
+        order.staffId = Number(staffId);
+        order.inventoryDeducted = result.inventory_deducted === true;
+        order.inventoryRestored = result.inventory_restored === true;
+        order.staffName = getStaffData().find(member =>
+            String(member.databaseId) === String(staffId)
+        )?.name || "Staff";
+
+        if (editingOrder) {
+            Object.assign(editingOrder, order);
+            editingConfirmedOrder = null;
+            await refreshOrdersFromBackend();
+        } else {
+            nextOrderNumber = Math.max(
+                nextOrderNumber + 1,
+                Number.parseInt(result.order_number, 10) + 1 || nextOrderNumber + 1
+            );
+            saveNextOrderNumber();
+            addKitchenOrder(order, false);
+            addOrderToOrders(order, false);
+            persistOrder(order, false);
+            persistKitchenOrder(order, false);
+            writeStoredData("foodHubOrderHistoryCleared", false);
+            if (order.status === "New") {
+                addAppNotification({
+                    title: "New order received",
+                    message: `${order.id} is ready for the kitchen.`,
+                    target: "kitchen",
+                    type: "order-alert",
+                    key: `order:${order.id}`
+                });
+            }
+        }
+        const inventoryRefreshed = await restoreInventory();
+        if (!inventoryRefreshed) {
+            showPOSSyncMessage(
+                editingOrder
+                    ? "The order was edited, but the inventory display could not refresh. The database stock was updated; reload the inventory view."
+                    : "The order was confirmed, but inventory could not refresh. The database stock was updated; reload the inventory view.",
+                "error"
+            );
+        }
+        closePaymentModal();
+        resetCurrentOrder();
+        if (!editingOrder) {
+            writeStoredData("foodHubPendingOrderConfirmation", null);
+        }
+        openReceiptModal(order);
+    } catch (error) {
+        const shortages = error.data?.shortages;
+        const shortageMessage = Array.isArray(shortages)
+            ? shortages.map(item =>
+                `${item.item_name}: required ${item.required} ${item.unit}, available ${item.available} ${item.unit}`
+            ).join("\n")
+            : "";
+        alert([error.message, shortageMessage].filter(Boolean).join("\n\n"));
+    } finally {
+        orderConfirmationInProgress = false;
+        if (confirmButton) {
+            confirmButton.disabled = false;
+            confirmButton.textContent = editingConfirmedOrder
+                ? "Save Order Changes"
+                : "Confirm Order & Payment";
+        }
+    }
 }
 
 
@@ -2753,77 +4106,71 @@ function resetCurrentOrder() {
 /* ================= SEND TO KITCHEN ================= */
 
 function sendKitchen() {
-
-    if (cart.length === 0) {
-
-        alert("Please add items to the order first.");
-
-        return;
-    }
-
-    const order = {
-        id: `#${nextOrderNumber}`,
-        createdAt: new Date().toISOString(),
-        type: getCurrentOrderTypeLabel(),
-        table: document.querySelector(".table-select select")?.value || "—",
-        items: cart.map(item => ({ ...item })),
-        deliveryFee: getDeliveryFee(),
-        total: cart.reduce((sum, item) => sum + item.price * item.quantity, 0) + (getDeliveryFee() || 0),
-        status: "New",
-        deliveryChannel: document.querySelector(".type-btn.active")?.dataset.orderType === "delivery" ? selectedDeliveryChannel : null,
-        deliveryOrderNumber: document.querySelector(".type-btn.active")?.dataset.orderType === "delivery" ? document.getElementById("deliveryOrderNumber")?.value.trim() : null
-    };
-
-    addKitchenOrder(order);
-    addOrderToOrders(order);
-
-    nextOrderNumber += 1;
-    saveNextOrderNumber();
-    resetCurrentOrder();
-
-    alert(`Order ${order.id} has been sent to the kitchen!`);
-
+    openPaymentModal();
 }
 
 
-function addKitchenOrder(order, persist = true) {
+function renderKitchenCard(card, order) {
+    const status = order.status || "Preparing";
+    const isServing = ["Ready", "Ready for Pickup", "Ready for Dispatch", "Out for Delivery"].includes(status);
+    const buttonClass = status === "New"
+        ? "accept-btn"
+        : status === "Preparing"
+            ? "ready-btn"
+            : "served-btn";
+    const buttonText = status === "New"
+        ? "Start Preparing"
+        : status === "Preparing"
+            ? "Bump to Now Serving"
+            : order.deliveryChannel && status === "Out for Delivery"
+                ? "Mark as Delivered"
+                : order.deliveryChannel && status === "Ready for Dispatch"
+                    ? "Dispatch Order"
+                    : "Mark as Served";
 
-    const kitchenOrders = getKitchenContainer(order.status || "Preparing");
-
-    if (!kitchenOrders) {
-        return;
-    }
-
-    pendingKitchenOrders[order.id] = order;
-
-    if (persist) {
-        persistKitchenOrder(order);
-    }
-
-    const card = document.createElement("div");
-
-    card.className = "kitchen-card";
-    card.dataset.orderId = order.id;
-    card.orderData = order;
-
+    card.classList.remove("kitchen-new", "kitchen-preparing", "kitchen-ready");
+    card.classList.add(`kitchen-${status.toLowerCase().replaceAll(" ", "-")}`);
     card.innerHTML = `
         <div class="kitchen-card-header">
             <div>
                 <strong>${order.id}</strong>
-                <span>${order.table}</span>
-                ${order.deliveryChannel ? `<span>${order.deliveryChannel} #${order.deliveryOrderNumber}</span>` : ""}
+                ${isServing ? "" : `<span>${order.deliveryChannel ? `${order.deliveryChannel} #${order.deliveryOrderNumber || ""}` : order.table || "—"}</span>`}
             </div>
-            <small>Just now</small>
+            ${isServing ? "" : "<small>Just now</small>"}
         </div>
-
-        <div class="kitchen-items">
-            ${order.items.map(item => `<p><b>${item.quantity}×</b> ${item.name}</p>`).join("")}
-        </div>
-
-        <button class="${order.status === "New" ? "accept-btn" : order.status === "Preparing" ? "ready-btn" : "served-btn"}">${order.status === "New" ? "Accept Order" : order.status === "Preparing" ? "Mark as Ready" : order.deliveryChannel ? (order.status === "Out for Delivery" ? "Mark as Delivered" : "Dispatch Order") : "Mark as Served"}</button>
+        ${isServing ? "" : `
+            <div class="kitchen-items">
+                ${(order.items || []).map(item => `<p><b>${item.quantity}×</b> ${item.name}</p>`).join("")}
+            </div>
+        `}
+        <button class="${buttonClass}" type="button">${buttonText}</button>
     `;
+}
 
-    kitchenOrders.prepend(card);
+function addKitchenOrder(order, persist = true) {
+    const container = getKitchenContainer(order.status || "Preparing");
+    const existingCards = Array.from(
+        document.querySelectorAll("#kitchen .kitchen-card")
+    ).filter(card => card.dataset.orderId === String(order.id));
+
+    if (!container) {
+        existingCards.forEach(card => card.remove());
+        updateKitchenCounts();
+        return;
+    }
+
+    pendingKitchenOrders[order.id] = order;
+    if (persist) {
+        persistKitchenOrder(order);
+    }
+
+    const card = existingCards.shift() || document.createElement("div");
+    existingCards.forEach(duplicate => duplicate.remove());
+    card.classList.add("kitchen-card");
+    card.dataset.orderId = order.id;
+    card.orderData = order;
+    renderKitchenCard(card, order);
+    container.prepend(card);
     updateKitchenCounts();
 }
 
@@ -2848,8 +4195,34 @@ function addOrderToOrders(order, persist = true) {
         <td>${productSummary}</td>
         <td>₱${order.total.toFixed(2)}</td>
         <td><span class="status ${(order.status || "Preparing").toLowerCase().replaceAll(" ", "-")}">${order.status || "Preparing"}</span></td>
-        <td><button class="small-btn orders-view-btn" type="button">View</button></td>
+        <td>
+            <button class="small-btn orders-view-btn" type="button">View</button>
+            <select class="order-status-select" aria-label="Update status for ${order.id}"></select>
+        </td>
     `;
+
+    const statusSelect = row.querySelector(".order-status-select");
+    const statuses = [
+        "New",
+        "Preparing",
+        "Ready for Pickup",
+        "Ready for Dispatch",
+        "Out for Delivery",
+        "Completed",
+        "Delivered",
+        "Cancelled",
+        "Rejected"
+    ];
+    if (order.status && !statuses.includes(order.status)) {
+        statuses.push(order.status);
+    }
+    statuses.forEach(status => {
+        const option = document.createElement("option");
+        option.value = status;
+        option.textContent = status;
+        option.selected = status === order.status;
+        statusSelect.appendChild(option);
+    });
 
     ordersTableBody.prepend(row);
     if (persist) {
@@ -2872,6 +4245,7 @@ function addOrderToOrders(order, persist = true) {
 function openOrderView(row) {
     const cells = row.cells;
     const order = row.orderData;
+    orderBeingViewed = order || null;
     const productSummary = order
         ? order.items.map(item => `${item.quantity}x ${item.name}`).join(", ")
         : cells[3]?.textContent.trim() || "—";
@@ -2895,7 +4269,59 @@ function openOrderView(row) {
         <div class="order-view-row"><span>Status</span><strong>${details.status}</strong></div>
     `;
 
+    const editButton = document.getElementById("editOrderButton");
+    if (editButton) {
+        editButton.hidden = !(
+            order?.databaseId != null &&
+            order.inventoryDeducted &&
+            order.status === "New"
+        );
+    }
+
     const modal = document.getElementById("orderViewModal");
+    modal.classList.remove("hidden");
+    modal.setAttribute("aria-hidden", "false");
+}
+
+function editOrderInPos() {
+    const order = orderBeingViewed;
+    if (
+        !order?.databaseId ||
+        !order.inventoryDeducted ||
+        order.status !== "New"
+    ) {
+        return;
+    }
+    if (cart.length) {
+        alert("Finish or clear the current POS cart before editing this order.");
+        return;
+    }
+
+    editingConfirmedOrder = order;
+    cart = order.items.map(item => ({
+        name: item.name,
+        price: Number(item.price),
+        quantity: Number(item.quantity),
+        databaseId: item.databaseId || null
+    }));
+    renderCart();
+    selectedPaymentMethod = order.paymentMethod || "Cash";
+    document.querySelectorAll(".payment-option").forEach(option => {
+        option.classList.toggle(
+            "active",
+            option.dataset.payment === selectedPaymentMethod
+        );
+    });
+
+    const staffSelect = document.getElementById("confirmingStaff");
+    if (staffSelect && order.staffId != null) {
+        staffSelect.value = String(order.staffId);
+    }
+    document.getElementById("confirmPaymentBtn").textContent = "Save Order Changes";
+    document.querySelector(".payment-options").hidden = true;
+    closeOrderView();
+    showPage("pos");
+    const modal = document.getElementById("paymentModal");
     modal.classList.remove("hidden");
     modal.setAttribute("aria-hidden", "false");
 }
@@ -3186,6 +4612,7 @@ categories.forEach(category => {
 /* ================= ORDER FILTER ================= */
 
 const orderFilter = document.querySelector(".filter");
+const orderSearch = document.getElementById("orderSearch");
 
 function filterOrders() {
     const ordersTableBody = document.getElementById("ordersTableBody");
@@ -3195,10 +4622,13 @@ function filterOrders() {
     }
 
     const selectedStatus = orderFilter.value.toLowerCase();
+    const searchText = orderSearch?.value.trim().toLowerCase() || "";
 
     ordersTableBody.querySelectorAll("tr").forEach(row => {
         const rowStatus = row.querySelector(".status")?.textContent.trim().toLowerCase() || "";
-        const showRow = selectedStatus === "all orders" || rowStatus === selectedStatus;
+        const statusMatches = selectedStatus === "all orders" || rowStatus === selectedStatus;
+        const searchMatches = !searchText || row.textContent.toLowerCase().includes(searchText);
+        const showRow = statusMatches && searchMatches;
 
         row.style.display = showRow ? "" : "none";
     });
@@ -3207,12 +4637,14 @@ function filterOrders() {
 if (orderFilter) {
     orderFilter.addEventListener("change", filterOrders);
 }
+orderSearch?.addEventListener("input", filterOrders);
 
 
 /* ================= PAYMENT MODAL ================= */
 
 document.addEventListener("click", function(event) {
     const viewButton = event.target.closest(".orders-view-btn");
+    const editButton = event.target.closest("#editOrderButton");
 
     if (viewButton) {
         const row = viewButton.closest("tr");
@@ -3220,6 +4652,10 @@ document.addEventListener("click", function(event) {
         if (row) {
             openOrderView(row);
         }
+    }
+
+    if (editButton) {
+        editOrderInPos();
     }
 
     if (event.target.id === "orderViewModal") {
@@ -3242,7 +4678,30 @@ document.addEventListener("click", function(event) {
     }
 
     if (event.target.id === "confirmPaymentBtn") {
-        confirmPayment();
+        void confirmPayment();
+    }
+});
+
+document.getElementById("prepBatchForm")?.addEventListener(
+    "submit",
+    submitPrepBatch
+);
+document.getElementById("addPrepBatchInput")?.addEventListener(
+    "click",
+    addPrepBatchInputRow
+);
+document.getElementById("prepBatchOutput")?.addEventListener(
+    "change",
+    updatePrepBatchOptions
+);
+
+document.addEventListener("change", event => {
+    const statusSelect = event.target.closest(".order-status-select");
+    const row = statusSelect?.closest("tr");
+    const orderId = row?.dataset.orderId;
+
+    if (orderId && statusSelect.value) {
+        updateOrderStatus(orderId, statusSelect.value);
     }
 });
 
@@ -3254,24 +4713,9 @@ document.addEventListener("click", function(event) {
 
         const kitchenCard = event.target.closest(".kitchen-card");
         const orderId = kitchenCard?.dataset.orderId;
-        const pendingOrder = kitchenCard?.orderData || (orderId && pendingKitchenOrders[orderId]);
-
-        if (pendingOrder) {
-            pendingOrder.status = "Preparing";
-            addOrderToOrders(pendingOrder);
-        }
-
         if (orderId) {
             updateOrderStatus(orderId, "Preparing");
         }
-
-        event.target.textContent = "Order Accepted";
-        event.target.style.background = "#3ca56c";
-
-        setTimeout(() => {
-            event.target.textContent = "Preparing";
-            event.target.style.background = "";
-        }, 1000);
 
     } else if (event.target.classList.contains("ready-btn")) {
 
@@ -3284,9 +4728,6 @@ document.addEventListener("click", function(event) {
             updateOrderStatus(orderId, nextStatus);
         }
 
-        event.target.textContent = order?.deliveryChannel ? "Ready for Dispatch" : "Order Ready";
-        event.target.style.background = "#3ca56c";
-
     } else if (event.target.classList.contains("served-btn")) {
 
         const kitchenCard = event.target.closest(".kitchen-card");
@@ -3296,20 +4737,31 @@ document.addEventListener("click", function(event) {
         if (orderId) {
             if (order?.deliveryChannel && order.status === "Ready for Dispatch") {
                 updateOrderStatus(orderId, "Out for Delivery");
-                event.target.textContent = "Out for Delivery";
-                event.target.style.background = "#3ca56c";
             } else if (order?.deliveryChannel && order.status === "Out for Delivery") {
                 updateOrderStatus(orderId, "Delivered");
-                event.target.textContent = "Delivered";
-                event.target.style.background = "#777";
             } else {
                 updateOrderStatus(orderId, "Completed");
-                event.target.textContent = "Served";
-                event.target.style.background = "#777";
             }
         }
     }
 });
+
+async function refreshOrdersFromBackend() {
+    const loadedRemoteOrders = await loadRelationalOrders();
+    if (!loadedRemoteOrders) {
+        return false;
+    }
+
+    removeOrderHistoryFromView();
+    restoreOrders();
+    restoreKitchenOrders();
+    restoreOrderStatuses();
+    updateTotalOrders();
+    updateSalesReports();
+    updateKitchenCounts();
+    updateDashboard();
+    return true;
+}
 
 window.refreshPOSFromBackend = async function () {
     const remoteOrderNumber = Number.parseInt(readStoredData("foodHubNextOrderNumber"), 10);
@@ -3327,39 +4779,74 @@ window.refreshPOSFromBackend = async function () {
     renderStaff();
     updateVisibleAccount();
 
-    const loadedRemoteOrders = await loadRelationalOrders();
-
-    // The authentication session is already active at this point.
-    // Push the existing browser data into the relational tables so that
-    // previously working POS data is not left only in localStorage.
-    await syncAllLocalDataToBackend();
-
-    removeOrderHistoryFromView();
-    if (loadedRemoteOrders) {
-        restoreOrders();
-        restoreKitchenOrders();
-    } else {
-        restoreOrders();
-        restoreKitchenOrders();
+    await syncStaffToBackend();
+    if (!await refreshOrdersFromBackend()) {
+        showPOSSyncMessage("Could not load orders from the database.", "error");
     }
-    restoreOrderStatuses();
+    const highestOrderNumber = backendOrders.reduce((highest, order) => {
+        const number = Number.parseInt(order.order_number, 10);
+        return Number.isInteger(number) ? Math.max(highest, number) : highest;
+    }, 1028);
+    nextOrderNumber = Math.max(nextOrderNumber, highestOrderNumber + 1);
+    saveNextOrderNumber();
     updateInventoryStats();
-    updateTotalOrders();
-    updateSalesReports();
-    updateKitchenCounts();
-    updateDashboard();
     updateCurrentOrderNumber();
 };
 
+let backendRefreshInterval = null;
+let backendRefreshInProgress = false;
+
+window.startBackendRefresh = function () {
+    if (backendRefreshInterval) {
+        return;
+    }
+
+    backendRefreshInterval = window.setInterval(async () => {
+        if (
+            document.hidden ||
+            !document.body.classList.contains("is-authenticated") ||
+            backendRefreshInProgress
+        ) {
+            return;
+        }
+
+        backendRefreshInProgress = true;
+        try {
+            await refreshOrdersFromBackend();
+
+            if (document.getElementById("productEditorModal").classList.contains("hidden")) {
+                await restoreProducts();
+                filterPosProducts();
+                filterProductCards(
+                    document.querySelector(".product-management"),
+                    productManagementSearch?.value || ""
+                );
+            }
+
+            if (document.getElementById("inventoryEditorModal").classList.contains("hidden")) {
+                await restoreInventory();
+                filterInventoryRows(inventorySearch?.value || "");
+            }
+
+            if (
+                document.body.dataset.interface === "admin" &&
+                movementAdminPin
+            ) {
+                await restoreStaffMovementAdmin();
+            }
+        } catch (error) {
+            console.error("Restaurant data refresh failed:", error);
+            showPOSSyncMessage(`Could not refresh restaurant data: ${error.message}`, "error");
+        } finally {
+            backendRefreshInProgress = false;
+        }
+    }, 15000);
+};
+
 renderNotifications();
-void restoreProducts();
-void restoreInventory();
 renderStaff();
 updateVisibleAccount();
 removeOrderHistoryFromView();
-restoreOrders();
-restoreKitchenOrders();
-restoreOrderStatuses();
 updateInventoryStats();
 updateTotalOrders();
 updateSalesReports();

@@ -1,598 +1,217 @@
 (() => {
-    // =========================================================
-    // EXISTING DATA KEYS
-    // =========================================================
-
-    // =========================================================
-    // INTERNAL STATE
-    // =========================================================
-
     const ownerKey = "foodHubBackendUserId";
 
-    let accessToken = "";
-
-
-    // =========================================================
-    // FLASK REQUEST HELPER
-    // =========================================================
-
-    async function request(path, token, options = {}) {
+    async function request(path, options = {}) {
+        const headers = {
+            ...(options.body ? { "Content-Type": "application/json" } : {}),
+            ...options.headers
+        };
         const response = await fetch(`/api${path}`, {
             ...options,
-
-            headers: {
-                Authorization: `Bearer ${token}`,
-
-                ...(options.body
-                    ? {
-                        "Content-Type":
-                            "application/json"
-                    }
-                    : {}),
-
-                ...options.headers
-            }
+            headers
         });
 
-
         if (!response.ok) {
-            let detail =
-                response.statusText ||
-                "Request failed";
-
+            let detail = response.statusText || "Request failed";
+            let responseBody = null;
 
             try {
-                const body =
-                    await response.json();
-
+                const body = await response.json();
+                responseBody = body;
                 const errorDetail = body.detail;
                 const message = typeof errorDetail === "string"
                     ? errorDetail
                     : errorDetail?.message ||
                         errorDetail?.detail ||
                         JSON.stringify(errorDetail);
-                const context = [
-                    body.details,
-                    body.hint,
-                    body.code
-                ].filter(Boolean);
-
-                detail = [
-                    message || detail,
-                    ...context
-                ].join(" — ");
-
+                const context = [body.details, body.hint, body.code].filter(Boolean);
+                detail = [message || detail, ...context].join(" — ");
             } catch {
                 detail = response.statusText ||
                     "The server returned an unreadable error response.";
             }
 
-
-            throw new Error(detail);
+            const error = new Error(detail);
+            error.data = responseBody;
+            throw error;
         }
 
-
-        if (response.status === 204) {
-            return null;
-        }
-
-
-        return response.json();
+        return response.status === 204 ? null : response.json();
     }
 
-
-    // =========================================================
-    // CLEAR SESSION
-    // =========================================================
-
-    function clear() {
-        accessToken = "";
-    }
-
-
-    // =========================================================
-    // SET ACCESS TOKEN
-    // =========================================================
-
-    function setAccessToken(token) {
-        accessToken = token || "";
-    }
-
-
-    // =========================================================
-    // LOAD DATA
-    // =========================================================
-    async function load(
-        userId,
-        token,
-        isCurrent = () => true
-    ) {
-
+    async function load(ownerId, isCurrent = () => true) {
         if (!isCurrent()) {
             return false;
         }
 
-        const previousOwner =
-            localStorage.getItem(
-                ownerKey
+        const previousOwner = localStorage.getItem(ownerKey);
+        if (previousOwner && previousOwner !== ownerId) {
+            throw new Error(
+                "This browser has restaurant data for a different database owner. Local data was kept; restore the previous database owner before continuing."
             );
-
-        if (
-            previousOwner &&
-            previousOwner !== userId
-        ) {
-            [
-                "foodHubOrders",
-                "foodHubOrderStatuses",
-                "foodHubKitchenOrders",
-                "foodHubProducts",
-                "foodHubInventory",
-                "foodHubSettings",
-                "foodHubStaff",
-                "foodHubRestaurantLogo",
-                "foodHubNextOrderNumber",
-                "foodHubOrderHistoryCleared"
-            ].forEach(key => {
-                localStorage.removeItem(key);
-            });
         }
 
-
-        localStorage.setItem(
-            ownerKey,
-            userId
-        );
-
-
+        localStorage.setItem(ownerKey, ownerId);
         return isCurrent();
     }
 
+    const getProducts = () => request("/products");
+    const createProduct = product => request("/products", {
+        method: "POST",
+        body: JSON.stringify(product)
+    });
+    const updateProduct = (productId, product) => request(`/products/${productId}`, {
+        method: "PUT",
+        body: JSON.stringify(product)
+    });
+    const deleteProduct = productId => request(`/products/${productId}`, {
+        method: "DELETE"
+    });
 
-    // =========================================================
-    // RELATIONAL API HELPERS
-    // =========================================================
+    const getInventory = () => request("/inventory");
+    const getInventoryMovements = () => request("/inventory/movements");
+    const createInventory = inventory => request("/inventory", {
+        method: "POST",
+        body: JSON.stringify(inventory)
+    });
+    const updateInventory = (inventoryId, inventory) => request(`/inventory/${inventoryId}`, {
+        method: "PUT",
+        body: JSON.stringify(inventory)
+    });
+    const deleteInventory = inventoryId => request(`/inventory/${inventoryId}`, {
+        method: "DELETE"
+    });
+    const deductOrderInventory = orderId => request(`/orders/${orderId}/deduct-inventory`, {
+        method: "POST"
+    });
 
+    const getOrders = () => request("/orders");
+    const confirmOrder = order => request("/orders/confirm", {
+        method: "POST",
+        body: JSON.stringify(order)
+    });
+    const createOrder = order => request("/orders", {
+        method: "POST",
+        body: JSON.stringify(order)
+    });
+    const deleteOrders = () => request("/orders", {
+        method: "DELETE"
+    });
+    const updateOrder = (orderId, order) => request(`/orders/${orderId}`, {
+        method: "PUT",
+        body: JSON.stringify(order)
+    });
+    const getOrderItems = orderId => request(`/orders/${orderId}/items`);
+    const addOrderItem = (orderId, item) => request(`/orders/${orderId}/items`, {
+        method: "POST",
+        body: JSON.stringify(item)
+    });
+    const deleteOrderItems = orderId => request(`/orders/${orderId}/items`, {
+        method: "DELETE"
+    });
+    const replaceOrderItems = (orderId, data) => request(`/orders/${orderId}/items`, {
+        method: "PUT",
+        body: JSON.stringify(data)
+    });
+    const recordPrepBatch = batch => request("/inventory/prep-batches", {
+        method: "POST",
+        body: JSON.stringify(batch)
+    });
 
-    async function getProducts() {
-        if (!accessToken) {
-            return [];
+    const getPayments = orderId => request(`/orders/${orderId}/payments`);
+    const createPayment = (orderId, payment) => request(`/orders/${orderId}/payments`, {
+        method: "POST",
+        body: JSON.stringify(payment)
+    });
+
+    const getKitchenOrders = () => request("/kitchen");
+    const createKitchenOrder = kitchenOrder => request("/kitchen", {
+        method: "POST",
+        body: JSON.stringify(kitchenOrder)
+    });
+    const updateKitchenOrder = (kitchenId, kitchenOrder) => request(`/kitchen/${kitchenId}`, {
+        method: "PUT",
+        body: JSON.stringify(kitchenOrder)
+    });
+
+    const getStaff = () => request("/staff");
+    const createStaff = staff => request("/staff", {
+        method: "POST",
+        body: JSON.stringify(staff)
+    });
+    const updateStaff = (staffId, staff) => request(`/staff/${staffId}`, {
+        method: "PUT",
+        body: JSON.stringify(staff)
+    });
+    const deleteStaff = staffId => request(`/staff/${staffId}`, {
+        method: "DELETE"
+    });
+    const requestStaffMovement = movement => request("/staff/movements", {
+        method: "POST",
+        body: JSON.stringify(movement)
+    });
+    const getStaffMovementStatus = statusToken => request(
+        "/staff/movements/status",
+        {
+            headers: { "X-Request-Token": statusToken }
         }
-
-        return request(
-            "/products",
-            accessToken
-        );
-    }
-
-
-    async function createProduct(product) {
-        if (!accessToken) {
-            return null;
+    );
+    const getStaffMovements = adminPin => request("/staff/movements", {
+        headers: { "X-Admin-Pin": adminPin }
+    });
+    const setStaffMovementPin = (staffId, pin, adminPin) => request(
+        `/staff/${staffId}/movement-pin`,
+        {
+            method: "POST",
+            headers: { "X-Admin-Pin": adminPin },
+            body: JSON.stringify({ pin })
         }
-
-        return request(
-            "/products",
-            accessToken,
-            {
-                method: "POST",
-                body: JSON.stringify(product)
-            }
-        );
-    }
-
-
-    async function updateProduct(
-        productId,
-        product
-    ) {
-        if (!accessToken) {
-            return null;
+    );
+    const reviewStaffMovement = (movementId, decision, adminPin) => request(
+        `/staff/movements/${movementId}`,
+        {
+            method: "PUT",
+            headers: { "X-Admin-Pin": adminPin },
+            body: JSON.stringify(decision)
         }
-
-        return request(
-            `/products/${productId}`,
-            accessToken,
-            {
-                method: "PUT",
-                body: JSON.stringify(product)
-            }
-        );
-    }
-
-
-    async function deleteProduct(productId) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/products/${productId}`,
-            accessToken,
-            {
-                method: "DELETE"
-            }
-        );
-    }
-
-
-    // =========================================================
-    // INVENTORY
-    // =========================================================
-
-    async function getInventory() {
-        if (!accessToken) {
-            return [];
-        }
-
-        return request(
-            "/inventory",
-            accessToken
-        );
-    }
-
-
-    async function createInventory(
-        inventory
-    ) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            "/inventory",
-            accessToken,
-            {
-                method: "POST",
-                body: JSON.stringify(
-                    inventory
-                )
-            }
-        );
-    }
-
-    async function deductOrderInventory(orderId) {
-        if (!accessToken) {
-            throw new Error("You are not authenticated.");
-        }
-
-        return request(
-            `/orders/${orderId}/deduct-inventory`,
-            accessToken,
-            {
-                method: "POST"
-            }
-        );
-    }
-
-    async function updateInventory(
-        inventoryId,
-        inventory
-    ) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/inventory/${inventoryId}`,
-            accessToken,
-            {
-                method: "PUT",
-                body: JSON.stringify(
-                    inventory
-                )
-            }
-        );
-    }
-
-    // =========================================================
-    // ORDERS
-    // =========================================================
-
-    async function getOrders() {
-        if (!accessToken) {
-            return [];
-        }
-
-        return request(
-            "/orders",
-            accessToken
-        );
-    }
-
-
-    async function createOrder(order) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            "/orders",
-            accessToken,
-            {
-                method: "POST",
-                body: JSON.stringify(order)
-            }
-        );
-    }
-
-
-    async function updateOrder(
-        orderId,
-        order
-    ) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/orders/${orderId}`,
-            accessToken,
-            {
-                method: "PUT",
-                body: JSON.stringify(order)
-            }
-        );
-    }
-
-
-    // =========================================================
-    // ORDER ITEMS
-    // =========================================================
-
-    async function getOrderItems(
-        orderId
-    ) {
-        if (!accessToken) {
-            return [];
-        }
-
-        return request(
-            `/orders/${orderId}/items`,
-            accessToken
-        );
-    }
-
-
-    async function addOrderItem(
-        orderId,
-        item
-    ) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/orders/${orderId}/items`,
-            accessToken,
-            {
-                method: "POST",
-                body: JSON.stringify(item)
-            }
-        );
-    }
-
-    async function deleteOrderItems(orderId) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/orders/${orderId}/items`,
-            accessToken,
-            {
-                method: "DELETE"
-            }
-        );
-    }
-
-
-    // =========================================================
-    // PAYMENTS
-    // =========================================================
-
-    async function getPayments(
-        orderId
-    ) {
-        if (!accessToken) {
-            return [];
-        }
-
-        return request(
-            `/orders/${orderId}/payments`,
-            accessToken
-        );
-    }
-
-
-    async function createPayment(
-        orderId,
-        payment
-    ) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/orders/${orderId}/payments`,
-            accessToken,
-            {
-                method: "POST",
-                body: JSON.stringify(
-                    payment
-                )
-            }
-        );
-    }
-
-
-    // =========================================================
-    // KITCHEN
-    // =========================================================
-
-    async function getKitchenOrders() {
-        if (!accessToken) {
-            return [];
-        }
-
-        return request(
-            "/kitchen",
-            accessToken
-        );
-    }
-
-
-    async function createKitchenOrder(
-        kitchenOrder
-    ) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            "/kitchen",
-            accessToken,
-            {
-                method: "POST",
-                body: JSON.stringify(
-                    kitchenOrder
-                )
-            }
-        );
-    }
-
-
-    async function updateKitchenOrder(
-        kitchenId,
-        kitchenOrder
-    ) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/kitchen/${kitchenId}`,
-            accessToken,
-            {
-                method: "PUT",
-                body: JSON.stringify(
-                    kitchenOrder
-                )
-            }
-        );
-    }
-
-
-    // =========================================================
-    // STAFF
-    // =========================================================
-
-    async function getStaff() {
-        if (!accessToken) {
-            return [];
-        }
-
-        return request(
-            "/staff",
-            accessToken
-        );
-    }
-
-
-    async function createStaff(
-        staff
-    ) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            "/staff",
-            accessToken,
-            {
-                method: "POST",
-                body: JSON.stringify(staff)
-            }
-        );
-    }
-
-    async function updateStaff(staffId, staff) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/staff/${staffId}`,
-            accessToken,
-            {
-                method: "PUT",
-                body: JSON.stringify(staff)
-            }
-        );
-    }
-
-    async function deleteStaff(staffId) {
-        if (!accessToken) {
-            return null;
-        }
-
-        return request(
-            `/staff/${staffId}`,
-            accessToken,
-            {
-                method: "DELETE"
-            }
-        );
-    }
-
-
-    // =========================================================
-    // PUBLIC API
-    // =========================================================
+    );
 
     window.posBackend = {
-
-        // Existing functions
-        clear,
         load,
-        setAccessToken,
-
-        // Products
+        checkConnection: () => request("/connection"),
         getProducts,
         createProduct,
         updateProduct,
         deleteProduct,
-
-        // Inventory
         getInventory,
+        getInventoryMovements,
         createInventory,
         updateInventory,
-
-        // Orders
+        deleteInventory,
+        deductOrderInventory,
         getOrders,
+        confirmOrder,
         createOrder,
+        deleteOrders,
         updateOrder,
-
-        // Order items
         getOrderItems,
         addOrderItem,
         deleteOrderItems,
-
-        // Payments
+        replaceOrderItems,
+        recordPrepBatch,
         getPayments,
         createPayment,
-
-        // Kitchen
         getKitchenOrders,
         createKitchenOrder,
         updateKitchenOrder,
-
-        // Staff
         getStaff,
         createStaff,
         updateStaff,
         deleteStaff,
-
-        // Inventory deduction
-        deductOrderInventory
+        requestStaffMovement,
+        getStaffMovementStatus,
+        getStaffMovements,
+        setStaffMovementPin,
+        reviewStaffMovement
     };
 })();
