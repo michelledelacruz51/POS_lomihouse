@@ -1,0 +1,161 @@
+.manager-auth-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: rgba(36, 32, 29, .58);
+    backdrop-filter: blur(5px);
+}
+
+.manager-auth-modal.hidden,
+.manager-auth-modal[hidden] {
+    display: none;
+}
+
+.manager-auth-dialog {
+    width: min(460px, 100%);
+    max-height: min(92vh, 720px);
+    overflow: auto;
+    padding: 22px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--card);
+    box-shadow: 0 24px 70px rgba(36, 32, 29, .2);
+    color: var(--text);
+    font-family: Poppins, sans-serif;
+}
+
+.manager-auth-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.manager-auth-heading h2 {
+    margin: 0 0 6px;
+    font-size: 20px;
+}
+
+.manager-auth-heading p,
+.manager-pin-change-form > p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+#managerAuthClose {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: white;
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+}
+
+.manager-auth-dialog form,
+.manager-pin-change-form {
+    display: grid;
+    gap: 10px;
+}
+
+.manager-auth-dialog label,
+.manager-pin-change-form label {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.manager-auth-dialog input,
+.manager-pin-change-form input {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--text);
+    font: inherit;
+}
+
+.manager-auth-pin-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+}
+
+.manager-auth-pin-field button,
+.manager-auth-actions button,
+.manager-pin-change-form button {
+    min-height: 40px;
+    padding: 9px 15px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--primary);
+    color: white;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.manager-auth-actions button[type="button"] {
+    border: 1px solid var(--border);
+    background: white;
+    color: var(--text);
+}
+
+.manager-auth-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.manager-auth-pin-field button:hover,
+.manager-auth-actions button[type="submit"]:hover,
+.manager-pin-change-form button:hover {
+    background: var(--primary-dark);
+}
+
+.manager-auth-dialog .manager-auth-message {
+    min-height: 18px;
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.manager-auth-dialog .manager-auth-message.backend-error {
+    color: #b13d35;
+}
+
+#managerAuthCaptchaWrap {
+    min-height: 78px;
+    overflow-x: auto;
+}
+
+.manager-pin-change-form .movement-message {
+    min-height: 18px;
+    margin: 0;
+    color: #b13d35;
+    font-size: 12px;
+}
+
+@media (max-width: 520px) {
+    .manager-auth-dialog {
+        padding: 18px;
+    }
+
+    .manager-auth-actions {
+        flex-direction: column-reverse;
+    }
+}

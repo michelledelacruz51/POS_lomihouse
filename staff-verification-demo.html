@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Staff registration with Sumsub identity verification.">
+    <title>Add Staff | Edwin's Lomi House</title>
+    <link rel="stylesheet" href="staff-verification-demo.css">
+    <link rel="stylesheet" href="manager-auth.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <script defer src="backend.js"></script>
+    <script defer src="manager-auth.js"></script>
+    <script defer src="staff-verification-demo.js"></script>
+</head>
+<body>
+    <main class="page-shell">
+        <header class="page-header">
+            <a class="back-link" href="/index.html?admin=1" aria-label="Back to the restaurant system">
+                <span aria-hidden="true">&larr;</span> Back to Admin
+            </a>
+            <div>
+                <p class="eyebrow">ADMIN · STAFF MANAGEMENT</p>
+                <h1>Add staff member</h1>
+                <p class="page-intro">Verify a staff member's government ID and live selfie before creating their staff record.</p>
+            </div>
+        </header>
+
+        <form id="staffForm">
+            <section class="panel" aria-labelledby="staffDetailsTitle">
+                <div class="section-heading">
+                    <span class="step-number">1</span>
+                    <div>
+                        <h2 id="staffDetailsTitle">Staff information</h2>
+                        <p>Enter the staff details to save after the identity check is complete.</p>
+                    </div>
+                </div>
+                <div class="form-grid">
+                    <label>
+                        Staff name
+                        <input id="staffName" name="staff_name" type="text" autocomplete="name" required maxlength="120">
+                    </label>
+                    <label>
+                        Role
+                        <input id="staffRole" name="role" type="text" placeholder="Cashier, kitchen staff..." required maxlength="80">
+                    </label>
+                    <label>
+                        Contact information
+                        <input id="staffContact" name="contact_information" type="text" autocomplete="email" placeholder="Phone or email" required maxlength="160">
+                    </label>
+                    <label>
+                        Employment status
+                        <select id="employmentStatus" name="employment_status" required>
+                            <option value="">Select status</option>
+                            <option value="Active">Active</option>
+                            <option value="Inactive">Inactive</option>
+                            <option value="On Leave">On Leave</option>
+                        </select>
+                    </label>
+                </div>
+            </section>
+
+            <section class="panel" aria-labelledby="idGuideTitle">
+                <div class="section-heading">
+                    <span class="step-number">2</span>
+                    <div>
+                        <h2 id="idGuideTitle">Accepted Philippine ID guide</h2>
+                        <p>Choose an original, current government ID. The verification provider detects the document type.</p>
+                    </div>
+                </div>
+
+                <div class="id-guide-grid">
+                    <article class="id-guide-card">
+                        <span class="id-guide-icon" aria-hidden="true"><i class="fa-solid fa-id-card"></i></span>
+                        <div><h3>Philippine National ID</h3><p>PhilSys ID / ePhilID, where enabled for the verification level.</p></div>
+                    </article>
+                    <article class="id-guide-card">
+                        <span class="id-guide-icon" aria-hidden="true"><i class="fa-solid fa-address-card"></i></span>
+                        <div><h3>SSS ID or UMID</h3><p>Use a supported SSS or Unified Multi-Purpose ID version.</p></div>
+                    </article>
+                    <article class="id-guide-card">
+                        <span class="id-guide-icon" aria-hidden="true"><i class="fa-solid fa-car"></i></span>
+                        <div><h3>Driver's License</h3><p>Present the full card with all corners visible.</p></div>
+                    </article>
+                    <article class="id-guide-card">
+                        <span class="id-guide-icon" aria-hidden="true"><i class="fa-solid fa-passport"></i></span>
+                        <div><h3>Philippine Passport</h3><p>Follow the on-screen prompt for the photo and information page.</p></div>
+                    </article>
+                    <article class="id-guide-card">
+                        <span class="id-guide-icon" aria-hidden="true"><i class="fa-solid fa-notes-medical"></i></span>
+                        <div><h3>PhilHealth or Postal ID</h3><p>Availability depends on the provider's enabled document list.</p></div>
+                    </article>
+                    <article class="id-guide-card">
+                        <span class="id-guide-icon" aria-hidden="true"><i class="fa-solid fa-landmark"></i></span>
+                        <div><h3>Other government ID</h3><p>Other valid IDs may be offered when supported by the configured verification level.</p></div>
+                    </article>
+                </div>
+
+                <div class="photo-tips">
+                    <h3>For a clear check</h3>
+                    <ul>
+                        <li>Place the whole ID flat in the frame; show every edge and both sides when requested.</li>
+                        <li>Use bright, even light. Avoid glare, shadows, flash reflection, and strong backlighting.</li>
+                        <li>Keep the image sharp and readable. Do not cover, edit, crop, or alter the document.</li>
+                        <li>For the selfie, face the camera directly, remove sunglasses or face coverings, and follow the live prompts.</li>
+                        <li>If the provider says the ID type is unsupported or unreadable, try another supported government ID.</li>
+                    </ul>
+                </div>
+                <p class="provider-limit-note">The available documents are controlled by the Sumsub verification level. Exact document support must be enabled in Sumsub before going live.</p>
+            </section>
+
+            <section class="panel consent-panel" aria-labelledby="consentTitle">
+                <div class="section-heading">
+                    <span class="step-number">3</span>
+                    <div>
+                        <h2 id="consentTitle">Privacy and consent</h2>
+                        <p>Review this notice before starting. The verification session will not begin without your consent.</p>
+                    </div>
+                </div>
+                <p>Sumsub will collect and process the submitted identity document and facial images to check the document, confirm liveness, and compare the live selfie with the ID photo for staff registration. Edwin's Lomi House does not receive or store the uploaded image files. Sumsub retains those images under its service settings. The restaurant stores limited verification metadata with the staff record: status, detected ID type, provider reference, consent record, and manager review record.</p>
+                <p>Ask the manager for the restaurant's current retention period and privacy contact before proceeding. You may decline; a staff record will not be created without this verification. A manager can request deletion from this page or when removing the staff record, subject to Sumsub's processing and account permissions.</p>
+                <p>Read the <a href="https://sumsub.com/notification-to-processing-of-personal-data/" target="_blank" rel="noopener noreferrer">Sumsub Notice of Personal Data Processing</a>. This notice supplements, and does not replace, the restaurant's privacy notice or any consent required by applicable law.</p>
+                <label class="consent-check">
+                    <input id="privacyConsent" name="privacy_consent" type="checkbox" required>
+                    <span>I have read the notice, understand the identity and facial data processing described above, and authorize this verification to proceed.</span>
+                </label>
+            </section>
+
+            <section class="panel" aria-labelledby="verificationTitle">
+                <div class="section-heading">
+                    <span class="step-number">4</span>
+                    <div>
+                        <h2 id="verificationTitle">Document and face verification</h2>
+                        <p>Sumsub opens a secure verification flow for ID capture, OCR, liveness, and face match.</p>
+                    </div>
+                </div>
+                <div class="verification-status-row">
+                    <span id="identityStatusBadge" class="status-badge status-idle">Not started</span>
+                    <p id="verificationMessage" class="status-message" role="status" aria-live="polite">Complete the details and consent above, then start verification.</p>
+                </div>
+                <div id="sumsubWebSdkContainer" class="sumsub-container" aria-label="Sumsub identity verification"></div>
+                <button id="startVerification" class="button button-primary" type="button">Start ID &amp; Face Verification</button>
+                <button id="checkVerification" class="button button-secondary" type="button" hidden>Check verification status</button>
+                <button id="deleteVerification" class="button button-danger" type="button" hidden>Delete verification data</button>
+
+                <section id="extractedReview" class="extracted-review" aria-labelledby="extractedTitle" hidden>
+                    <h3 id="extractedTitle">Provider result for review</h3>
+                    <dl>
+                        <div><dt>Detected ID type</dt><dd id="detectedIdType">Not available</dd></div>
+                        <div><dt>Extracted name</dt><dd id="extractedName">Not available</dd></div>
+                        <div><dt>Date of birth</dt><dd id="extractedBirthDate">Not available</dd></div>
+                        <div><dt>Document country</dt><dd id="extractedCountry">Not available</dd></div>
+                    </dl>
+                    <label class="consent-check review-check">
+                        <input id="identityReviewAcknowledged" type="checkbox">
+                        <span>I reviewed the provider-extracted details and confirmed them against the staff information above.</span>
+                    </label>
+                    <button id="confirmIdentityReview" class="button button-secondary" type="button" disabled>Confirm identity review</button>
+                </section>
+            </section>
+
+            <section class="panel save-panel" aria-labelledby="saveTitle">
+                <div class="section-heading">
+                    <span class="step-number">5</span>
+                    <div>
+                        <h2 id="saveTitle">Save staff record</h2>
+                        <p>Saving requires a final provider approval and a recorded manager review.</p>
+                    </div>
+                </div>
+                <div class="button-row save-row">
+                    <button id="saveStaff" class="button button-primary" type="submit" disabled>Save Staff</button>
+                    <a class="button button-secondary" href="/index.html">Cancel</a>
+                </div>
+            </section>
+        </form>
+
+        <footer class="privacy-note">
+            Verification requires live Sumsub server credentials, an enabled Philippine ID verification level, and a verified HTTPS webhook. Until configured and tested in Sumsub Sandbox, this feature will report that verification is unavailable; it never creates simulated approvals.
+        </footer>
+    </main>
+</body>
+</html>

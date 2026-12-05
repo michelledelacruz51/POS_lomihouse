@@ -21,8 +21,27 @@ function showPage(pageId, clickedButton = null) {
         kitchen: ["kitchen"]
     };
 
-    if (activeInterface && !interfacePages[activeInterface]?.includes(pageId)) {
+    if (
+        activeInterface === "admin" &&
+        pageId !== "home" &&
+        !window.managerAuth?.hasAuthorization("admin_dashboard")
+    ) {
+        void window.requestManagerAuthorization("admin_dashboard").then(
+            authorized => {
+                if (authorized) showPage(pageId, clickedButton);
+            }
+        );
         return;
+    }
+
+    if (pageId === "home") {
+        document.body.removeAttribute("data-interface");
+        document.body.classList.add("home-active");
+    } else {
+        if (!interfacePages[activeInterface]?.includes(pageId)) {
+            return;
+        }
+        document.body.classList.remove("home-active");
     }
 
     document.querySelectorAll("[data-nav-role]").forEach(section => {
@@ -36,25 +55,32 @@ function showPage(pageId, clickedButton = null) {
     if (selectedPage) {
         selectedPage.classList.add("active-page");
     }
+    if (pageId === "reports") void updateSalesReports();
+    if (pageId === "inventory") {
+        void restoreInventoryMovements();
+    }
 
-    document.querySelectorAll(".nav-item").forEach(item => {
+    document.querySelectorAll(".nav-item, .workspace-nav-link").forEach(item => {
         item.classList.remove("active");
+        item.removeAttribute("aria-current");
     });
     const activeNavButton = clickedButton ||
+        document.querySelector(`.workspace-nav-link[data-interface-page="${pageId}"]`) ||
         document.querySelector(`[data-interface-page="${pageId}"]`);
     if (activeNavButton) {
         activeNavButton.classList.add("active");
+        activeNavButton.setAttribute("aria-current", "page");
     }
 
     // Page titles
     const titles = {
         dashboard: [
-            "Dashboard",
+            "Overview",
             "Welcome back! Here's today's overview."
         ],
 
         pos: [
-            "POS / New Order",
+            "POS",
             "Create a new customer order."
         ],
 
@@ -117,6 +143,7 @@ function showPage(pageId, clickedButton = null) {
 /* ================= POS ORDER ================= */
 
 let cart = [];
+let discountBeneficiaries = [];
 let editingConfirmedOrder = null;
 let orderBeingViewed = null;
 const savedOrderNumber = Number.parseInt(readStoredData("foodHubNextOrderNumber"), 10);
@@ -299,7 +326,7 @@ function getActiveAccount() {
 
 function updateVisibleAccount() {
     const account = getActiveAccount();
-    const profiles = document.querySelectorAll(".profile-button, .user-mini, .role-switcher");
+    const profiles = document.querySelectorAll(".profile-button, .user-mini");
 
     profiles.forEach(profile => {
         const name = profile.querySelector("strong");
@@ -325,7 +352,7 @@ function renderStaff() {
             <td><strong>${member.name}</strong></td>
             <td>${member.role}</td>
             <td>${member.contact || "—"}</td>
-            <td><span class="status ${member.active !== false ? "completed" : "cancelled"}">${member.active !== false ? "Active" : "Inactive"}</span></td>
+            <td><span class="status ${member.active !== false ? "completed" : "cancelled"}">${member.employment_status || (member.active !== false ? "Active" : "Inactive")}</span></td>
             <td><button class="small-btn" type="button" onclick="removeStaffMember(${index})">Remove</button></td>
         </tr>
     `).join("") : `<tr><td colspan="5">No staff added yet.</td></tr>`;
@@ -333,42 +360,14 @@ function renderStaff() {
     updateStaffMovementOptions();
 }
 
-function openStaffEditor() {
-    document.getElementById("staffNameInput").value = "";
-    document.getElementById("staffRoleInput").value = "";
-    document.getElementById("staffContactInput").value = "";
-    document.getElementById("staffActiveInput").checked = true;
-    document.getElementById("staffEditorModal").classList.remove("hidden");
-}
-
-function closeStaffEditor() {
-    document.getElementById("staffEditorModal")?.classList.add("hidden");
-}
-
-async function saveStaffMember() {
-    const name = document.getElementById("staffNameInput").value.trim();
-    const role = document.getElementById("staffRoleInput").value.trim();
-    const contact = document.getElementById("staffContactInput").value.trim();
-    const active = document.getElementById("staffActiveInput").checked;
-
-    if (!name || !role) {
-        alert("Enter the staff member's name and role.");
-        return;
-    }
-
-    const staff = getStaffData();
-    const member = { name, role, contact, email: contact, active };
-    staff.push(member);
-    writeStoredData("foodHubStaff", staff);
-    await syncStaffMemberToBackend(member);
-    renderStaff();
-    closeStaffEditor();
-}
-
 async function removeStaffMember(index) {
     const staff = getStaffData();
 
-    if (confirm("Remove this staff member?")) {
+    const hasIdentityRecord = Boolean(staff[index]?.identity_provider_reference);
+    const confirmation = hasIdentityRecord
+        ? "Remove this staff member and permanently delete their linked ID and selfie data from Sumsub?"
+        : "Remove this staff member?";
+    if (confirm(confirmation)) {
         const member = staff[index];
 
         try {
@@ -392,30 +391,8 @@ let backendProducts = [];
 let backendInventory = [];
 let backendOrders = [];
 let backendKitchenOrders = [];
-let movementAdminPin = "";
-const movementStatusSessionKey = "foodHubMovementStatusToken";
-let movementStatusToken = "";
-try {
-    movementStatusToken = sessionStorage.getItem(movementStatusSessionKey) || "";
-} catch (error) {
-    console.warn("Could not restore movement status token for this tab:", error);
-}
-let movementStatusPollInterval = null;
-let movementStatusPollInProgress = false;
+let activeStaffSession = null;
 const orderSyncTasks = new Map();
-
-function storeMovementStatusToken(token) {
-    movementStatusToken = token;
-    try {
-        if (token) {
-            sessionStorage.setItem(movementStatusSessionKey, token);
-        } else {
-            sessionStorage.removeItem(movementStatusSessionKey);
-        }
-    } catch (error) {
-        console.warn("Could not retain movement status token for this tab:", error);
-    }
-}
 
 function backendReady() {
     return Boolean(window.posBackend?.getProducts && window.posBackend?.getOrders);
@@ -423,6 +400,7 @@ function backendReady() {
 
 async function syncStaffMemberToBackend(member) {
     if (!window.posBackend?.createStaff) return;
+    if (member.demoLocal) return;
 
     try {
         const payload = {
@@ -452,39 +430,68 @@ async function syncStaffToBackend(staff = getStaffData()) {
         throw new Error("Saved staff data must be a list.");
     }
 
-    const remoteStaff = await window.posBackend.getStaff();
+    const activeInterface = document.body.dataset.interface;
+    const isAdmin = activeInterface === "admin";
+    const remoteStaff = isAdmin
+        ? await window.posBackend.getAdminStaff()
+        : await window.posBackend.getStaff();
+    if (document.body.dataset.interface !== activeInterface) return;
 
     for (const remoteMember of Array.isArray(remoteStaff) ? remoteStaff : []) {
-        const existing = staff.find(member =>
-            String(member.databaseId || "") === String(remoteMember.id) ||
-            (
-                String(member.name || "").trim().toLowerCase() ===
-                    String(remoteMember.name || "").trim().toLowerCase() &&
-                String(member.email || member.contact || "").trim().toLowerCase() ===
-                    String(remoteMember.email || "").trim().toLowerCase()
-            )
+        const byId = staff.find(member =>
+            String(member.databaseId || "") === String(remoteMember.id)
         );
+        const normalizedRemoteName = String(
+            remoteMember.staff_name || remoteMember.name || ""
+        ).trim().toLowerCase();
+        const namedMatches = staff.filter(member =>
+            String(member.name || "").trim().toLowerCase() === normalizedRemoteName
+        );
+        const remoteContact = String(
+            remoteMember.contact_information || remoteMember.email || ""
+        ).trim();
+        const remoteEmail = remoteContact.toLowerCase();
+        const existing = byId || (remoteEmail
+            ? namedMatches.find(member =>
+                String(member.email || member.contact || "")
+                    .trim().toLowerCase() === remoteEmail
+            )
+            : namedMatches.length === 1 ? namedMatches[0] : null);
 
         if (existing) {
             existing.databaseId = remoteMember.id;
+            existing.name = remoteMember.staff_name || remoteMember.name;
+            existing.role = remoteMember.role || existing.role;
+            existing.employment_status = remoteMember.employment_status ||
+                (remoteMember.active !== false ? "Active" : "Inactive");
+            if (remoteEmail) {
+                existing.email = remoteContact;
+                existing.contact = remoteContact;
+            }
         } else {
             staff.push({
                 databaseId: remoteMember.id,
-                name: remoteMember.name,
+                name: remoteMember.staff_name || remoteMember.name,
                 role: remoteMember.role,
-                email: remoteMember.email || "",
-                contact: remoteMember.email || "",
-                active: remoteMember.active !== false
+                email: remoteMember.contact_information || remoteMember.email || "",
+                contact: remoteMember.contact_information || remoteMember.email || "",
+                active: remoteMember.active !== false,
+                employment_status: remoteMember.employment_status ||
+                    (remoteMember.active !== false ? "Active" : "Inactive")
             });
         }
 
         if (existing) {
             existing.active = remoteMember.active !== false;
+            existing.employment_status = remoteMember.employment_status ||
+                (remoteMember.active !== false ? "Active" : "Inactive");
         }
     }
 
-    for (const member of staff) {
-        await syncStaffMemberToBackend(member);
+    if (isAdmin) {
+        for (const member of staff) {
+            await syncStaffMemberToBackend(member);
+        }
     }
 
     writeStoredData("foodHubStaff", staff);
@@ -492,40 +499,28 @@ async function syncStaffToBackend(staff = getStaffData()) {
 }
 
 function updateStaffMovementOptions() {
-    const activeStaff = getStaffData().filter(member =>
+    const select = document.getElementById("staffClockMember");
+    if (!select || activeStaffSession) return;
+
+    const selectedValue = select.value;
+    select.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Select staff member";
+    select.appendChild(placeholder);
+
+    getStaffData().filter(member =>
         member.active !== false && member.databaseId != null
-    );
-
-    [
-        ["staffMovementStaff", "Select your name"],
-        ["movementPinStaff", "Select staff member"],
-        ["confirmingStaff", "Select staff member"],
-        ["prepBatchStaff", "Select staff member"]
-    ].forEach(([selectId, placeholder]) => {
-        const select = document.getElementById(selectId);
-        if (!select) return;
-
-        const selectedValue = select.value;
-        select.replaceChildren();
-
-        const firstOption = document.createElement("option");
-        firstOption.value = "";
-        firstOption.textContent = placeholder;
-        select.appendChild(firstOption);
-
-        activeStaff.forEach(member => {
-            const option = document.createElement("option");
-            option.value = String(member.databaseId);
-            option.textContent = member.name;
-            select.appendChild(option);
-        });
-
-        if (activeStaff.some(member => String(member.databaseId) === selectedValue)) {
-            select.value = selectedValue;
-        }
+    ).forEach(member => {
+        const option = document.createElement("option");
+        option.value = String(member.databaseId);
+        option.textContent = member.name;
+        select.appendChild(option);
     });
 
-    updatePrepBatchOptions();
+    if (Array.from(select.options).some(option => option.value === selectedValue)) {
+        select.value = selectedValue;
+    }
 }
 
 function setMovementMessage(elementId, message, type = "") {
@@ -536,442 +531,124 @@ function setMovementMessage(elementId, message, type = "") {
     element.classList.toggle("backend-error", type === "error");
 }
 
-async function submitStaffMovementRequest() {
-    const staffId = document.getElementById("staffMovementStaff").value;
-    const pinInput = document.getElementById("staffMovementPin");
-    const pin = pinInput.value.trim();
+function renderStaffClockSession() {
+    const clockInControls = document.getElementById("staffClockInControls");
+    const clockInButton = document.getElementById("staffClockInButton");
+    const activeControls = document.getElementById("staffClockActiveControls");
+    if (!clockInControls || !clockInButton || !activeControls) return;
 
-    if (!staffId) {
-        setMovementMessage(
-            "staffMovementMessage",
-            "No active staff member is available. Ask the admin to add staff and assign a movement PIN.",
-            "error"
-        );
-        return;
+    const isClockedIn = Boolean(activeStaffSession);
+    clockInControls.hidden = isClockedIn;
+    clockInButton.hidden = isClockedIn;
+    activeControls.hidden = !isClockedIn;
+    if (isClockedIn) {
+        document.getElementById("staffClockActiveLabel").textContent =
+            `${activeStaffSession.staff_name} ? Clocked in ${new Date(
+                activeStaffSession.clock_in_at
+            ).toLocaleString()}`;
+    } else {
+        updateStaffMovementOptions();
     }
 
-    const requestButton = document.getElementById("requestStaffMovement");
-    requestButton.disabled = true;
-    try {
-        const response = await window.posBackend.requestStaffMovement({
-            staff_id: Number(staffId),
-            movement_type: document.getElementById("staffMovementType").value,
-            pin
-        });
-        if (!response?.status_token) {
-            throw new Error("The request was accepted without a secure status token.");
-        }
-
-        pinInput.value = "";
-        clearInterval(movementStatusPollInterval);
-        storeMovementStatusToken(response.status_token);
-        setMovementMessage(
-            "staffMovementMessage",
-            "Request sent. Present your valid physical ID to an admin for verification and approval. Waiting for the decision..."
-        );
-        void pollStaffMovementStatus(movementStatusToken);
-        movementStatusPollInterval = window.setInterval(
-            () => pollStaffMovementStatus(movementStatusToken),
-            4000
-        );
-    } catch (error) {
-        requestButton.disabled = false;
-        pinInput.value = "";
-        setMovementMessage(
-            "staffMovementMessage",
-            `Movement request failed: ${error.message}`,
-            "error"
-        );
+    const orderStaffName = document.getElementById("activeOrderStaffName");
+    if (orderStaffName) {
+        orderStaffName.textContent = activeStaffSession?.staff_name ||
+            "Clock in to continue";
     }
 }
 
-async function pollStaffMovementStatus(statusToken) {
-    if (
-        !statusToken ||
-        statusToken !== movementStatusToken ||
-        movementStatusPollInProgress ||
-        document.hidden
-    ) {
-        return;
-    }
-
-    movementStatusPollInProgress = true;
+window.loadStaffClockSession = async function () {
     try {
-        const movement = await window.posBackend.getStaffMovementStatus(statusToken);
-        if (statusToken !== movementStatusToken) return;
-
-        if (movement.status === "approved") {
-            clearInterval(movementStatusPollInterval);
-            movementStatusPollInterval = null;
-            storeMovementStatusToken("");
-            document.getElementById("requestStaffMovement").disabled = false;
-            setMovementMessage(
-                "staffMovementMessage",
-                `Your ${movement.movement_type} request was approved and your ID was verified. You may continue using the POS.`
-            );
-        } else if (movement.status === "rejected") {
-            clearInterval(movementStatusPollInterval);
-            movementStatusPollInterval = null;
-            storeMovementStatusToken("");
-            document.getElementById("requestStaffMovement").disabled = false;
-            setMovementMessage(
-                "staffMovementMessage",
-                `Your ${movement.movement_type} request was rejected. Please contact the admin.`,
-                "error"
-            );
-        } else if (movement.status !== "pending") {
-            clearInterval(movementStatusPollInterval);
-            movementStatusPollInterval = null;
-            storeMovementStatusToken("");
-            document.getElementById("requestStaffMovement").disabled = false;
-            setMovementMessage(
-                "staffMovementMessage",
-                "This movement request is no longer awaiting a decision.",
-                "error"
-            );
-        }
+        updateStaffMovementOptions();
+        const response = await window.posBackend.getStaffSession();
+        activeStaffSession = response.active_staff || null;
+        renderStaffClockSession();
     } catch (error) {
-        if (statusToken === movementStatusToken && error.message.includes("expired")) {
-            clearInterval(movementStatusPollInterval);
-            movementStatusPollInterval = null;
-            storeMovementStatusToken("");
-            document.getElementById("requestStaffMovement").disabled = false;
-            setMovementMessage(
-                "staffMovementMessage",
-                "This request's status link expired. Please submit a new request.",
-                "error"
-            );
-        } else if (statusToken === movementStatusToken) {
-            console.error("Could not refresh movement request status:", error);
-            setMovementMessage(
-                "staffMovementMessage",
-                "Request is still being monitored. Status will update when the database is reachable."
-            );
-        }
-    } finally {
-        movementStatusPollInProgress = false;
+        setMovementMessage(
+            "staffMovementMessage",
+            `Could not load this station's staff session: ${error.message}`,
+            "error"
+        );
     }
-}
-
-window.resumeStaffMovementStatus = function () {
-    if (!movementStatusToken) return;
-
-    clearInterval(movementStatusPollInterval);
-    document.getElementById("requestStaffMovement").disabled = true;
-    setMovementMessage(
-        "staffMovementMessage",
-        "Checking the pending movement request status..."
-    );
-    void pollStaffMovementStatus(movementStatusToken);
-    movementStatusPollInterval = window.setInterval(
-        () => pollStaffMovementStatus(movementStatusToken),
-        4000
-    );
 };
 
-function appendEmptyTableMessage(body, columns, message) {
-    const row = body.insertRow();
-    const cell = row.insertCell();
-    cell.colSpan = columns;
-    cell.className = "empty-order";
-    cell.textContent = message;
-}
-
-function formatMovementDate(value) {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "Unknown date" : date.toLocaleString();
-}
-
-function appendMovementRequestRow(body, movement) {
-    const row = body.insertRow();
-    row.className = "movement-request-row";
-    row.insertCell().textContent = movement.staff_name || "Unknown staff";
-    row.insertCell().textContent = movement.movement_type === "entry"
-        ? "Enter / Clock In"
-        : "Leave / Clock Out";
-    row.insertCell().textContent = formatMovementDate(movement.requested_at);
-
-    const verificationCell = row.insertCell();
-    const verification = document.createElement("select");
-    verification.setAttribute(
-        "aria-label",
-        `ID verification result for ${movement.staff_name || "staff member"}`
-    );
-    [
-        ["not_checked", "Not checked"],
-        ["verified", "Verified in person"],
-        ["failed", "Failed verification"]
-    ].forEach(([value, label]) => {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = label;
-        verification.appendChild(option);
-    });
-    verificationCell.appendChild(verification);
-
-    const actions = row.insertCell();
-    actions.className = "movement-decision-actions";
-    [
-        ["approved", "Approve"],
-        ["rejected", "Reject"]
-    ].forEach(([status, label]) => {
-        const button = document.createElement("button");
-        button.className = "small-btn";
-        button.type = "button";
-        button.textContent = label;
-        button.addEventListener("click", () => {
-            void reviewStaffMovementRequest(
-                movement.id,
-                status,
-                verification.value
-            );
-        });
-        actions.appendChild(button);
-    });
-}
-
-async function restoreStaffMovementAdmin() {
-    if (!movementAdminPin) return;
-
-    try {
-        const response = await window.posBackend.getStaffMovements(
-            movementAdminPin
-        );
-        if (
-            !response ||
-            !Array.isArray(response.movements) ||
-            !Array.isArray(response.audit)
-        ) {
-            throw new Error("The movement history response was invalid.");
-        }
-
-        const requestsBody = document.getElementById("staffMovementRequestsBody");
-        const pending = response.movements.filter(item => item.status === "pending");
-        const approvalCount = document.getElementById("movementApprovalCount");
-        approvalCount.textContent = pending.length > 99 ? "99+" : String(pending.length);
-        approvalCount.classList.toggle("hidden", pending.length === 0);
-        requestsBody.replaceChildren();
-        if (pending.length) {
-            pending.forEach(item => appendMovementRequestRow(requestsBody, item));
-        } else {
-            appendEmptyTableMessage(requestsBody, 5, "No movement requests are awaiting approval.");
-        }
-
-        const auditBody = document.getElementById("staffMovementAuditBody");
-        auditBody.replaceChildren();
-        if (response.audit.length) {
-            response.audit.forEach(item => {
-                const row = auditBody.insertRow();
-                row.insertCell().textContent = formatMovementDate(item.created_at);
-                row.insertCell().textContent = item.staff_name || "Unknown staff";
-                row.insertCell().textContent = item.movement_type === "entry"
-                    ? "Enter / Clock In"
-                    : item.movement_type === "exit"
-                        ? "Leave / Clock Out"
-                        : "—";
-                row.insertCell().textContent = String(item.action || "").replaceAll("_", " ");
-                row.insertCell().textContent = item.actor_name || "Unknown";
-                row.insertCell().textContent = [
-                    String(item.outcome || "").replaceAll("_", " "),
-                    `ID: ${String(item.verification_status || "not checked").replaceAll("_", " ")}`
-                ].join(" · ");
-            });
-        } else {
-            appendEmptyTableMessage(auditBody, 6, "No movement activity has been recorded.");
-        }
-    } catch (error) {
-        console.error("Could not load staff movement approvals:", error);
+async function clockInSelectedStaff() {
+    const staffId = Number(document.getElementById("staffClockMember").value);
+    if (!Number.isInteger(staffId) || staffId < 1) {
         setMovementMessage(
-            "movementAdminMessage",
-            `Could not load movement requests: ${error.message}`,
-            "error"
-        );
-    }
-}
-
-async function reviewStaffMovementRequest(
-    movementId,
-    status,
-    verificationStatus
-) {
-    if (!movementAdminPin) return;
-
-    if (status === "approved" && verificationStatus !== "verified") {
-        setMovementMessage(
-            "movementAdminMessage",
-            "Check the staff member's valid physical ID in person and select Verified before approval.",
+            "staffMovementMessage",
+            "Select your staff account before clocking in.",
             "error"
         );
         return;
     }
 
+    const button = document.getElementById("staffClockInButton");
+    button.disabled = true;
     try {
-        await window.posBackend.reviewStaffMovement(
-            movementId,
-            {
-                status,
-                verification_status: verificationStatus
-            },
-            movementAdminPin
+        const authorized = await window.requestManagerAuthorization(
+            "staff_clock_in",
+            { staff_id: staffId }
         );
+        if (!authorized) return;
+
+        const result = await window.posBackend.clockInStaff(staffId);
+        activeStaffSession = result.active_staff;
+        window.managerAuth.clearAuthorization("staff_clock_in");
+        renderStaffClockSession();
         setMovementMessage(
-            "movementAdminMessage",
-            `Movement ${status}. The decision and ID verification result were recorded.`
+            "staffMovementMessage",
+            `${activeStaffSession.staff_name} is clocked in.`
         );
-        await restoreStaffMovementAdmin();
     } catch (error) {
+        window.managerAuth?.clearAuthorization("staff_clock_in");
         setMovementMessage(
-            "movementAdminMessage",
-            `Could not review movement: ${error.message}`,
+            "staffMovementMessage",
+            `Could not clock in: ${error.message}`,
             "error"
         );
+    } finally {
+        button.disabled = false;
     }
 }
 
-function lockMovementAdmin() {
-    movementAdminPin = "";
-    document.getElementById("movementAdminPin").value = "";
-    document.getElementById("movementAdminControls").hidden = true;
-    document.getElementById("lockMovementAdmin").hidden = true;
-    setMovementMessage("movementAdminMessage", "Approvals are locked.");
-}
+async function clockOutActiveStaff() {
+    if (!activeStaffSession) return;
 
-window.lockMovementAdmin = lockMovementAdmin;
-
-function closeMovementApprovalModal() {
-    const modal = document.getElementById("movementApprovalModal");
-    const button = document.getElementById("movementApprovalButton");
-    modal?.classList.add("hidden");
-    modal?.setAttribute("aria-hidden", "true");
-    button?.setAttribute("aria-expanded", "false");
-}
-
-window.closeMovementApprovalModal = closeMovementApprovalModal;
-
-document.getElementById("movementApprovalButton")?.addEventListener(
-    "click",
-    async () => {
-        if (document.body.dataset.interface !== "admin") return;
-
-        const modal = document.getElementById("movementApprovalModal");
-        modal.classList.remove("hidden");
-        modal.setAttribute("aria-hidden", "false");
-        document.getElementById("movementApprovalButton").setAttribute(
-            "aria-expanded",
-            "true"
+    const button = document.getElementById("staffClockOutButton");
+    button.disabled = true;
+    try {
+        const authorized = await window.requestManagerAuthorization(
+            "staff_clock_out",
+            { staff_id: Number(activeStaffSession.staff_id) }
         );
+        if (!authorized) return;
 
-        if (movementAdminPin) {
-            await restoreStaffMovementAdmin();
-        } else {
-            document.getElementById("movementAdminPin").focus();
-        }
+        const name = activeStaffSession.staff_name;
+        await window.posBackend.clockOutStaff();
+        activeStaffSession = null;
+        window.managerAuth.clearAuthorization("staff_clock_out");
+        renderStaffClockSession();
+        setMovementMessage("staffMovementMessage", `${name} is clocked out.`);
+    } catch (error) {
+        window.managerAuth?.clearAuthorization("staff_clock_out");
+        setMovementMessage(
+            "staffMovementMessage",
+            `Could not clock out: ${error.message}`,
+            "error"
+        );
+    } finally {
+        button.disabled = false;
     }
-);
+}
 
-document.getElementById("closeMovementApprovalModal")?.addEventListener(
+document.getElementById("staffClockInButton")?.addEventListener(
     "click",
-    closeMovementApprovalModal
+    clockInSelectedStaff
 );
-document.getElementById("movementApprovalModal")?.addEventListener(
+document.getElementById("staffClockOutButton")?.addEventListener(
     "click",
-    event => {
-        if (event.target.id === "movementApprovalModal") {
-            closeMovementApprovalModal();
-        }
-    }
-);
-document.addEventListener("keydown", event => {
-    if (
-        event.key === "Escape" &&
-        !document.getElementById("movementApprovalModal").classList.contains("hidden")
-    ) {
-        closeMovementApprovalModal();
-    }
-});
-
-document.getElementById("staffMovementStaff")?.addEventListener(
-    "change",
-    () => setMovementMessage("staffMovementMessage", "")
-);
-document.getElementById("requestStaffMovement")?.addEventListener(
-    "click",
-    submitStaffMovementRequest
-);
-document.getElementById("movementAdminUnlockForm")?.addEventListener(
-    "submit",
-    async event => {
-        event.preventDefault();
-        const pinInput = document.getElementById("movementAdminPin");
-        const candidatePin = pinInput.value;
-
-        try {
-            const response = await window.posBackend.getStaffMovements(candidatePin);
-            if (
-                !response ||
-                !Array.isArray(response.movements) ||
-                !Array.isArray(response.audit)
-            ) {
-                throw new Error("The movement history response was invalid.");
-            }
-
-            movementAdminPin = candidatePin;
-            pinInput.value = "";
-            document.getElementById("movementAdminControls").hidden = false;
-            document.getElementById("lockMovementAdmin").hidden = false;
-            updateStaffMovementOptions();
-            await restoreStaffMovementAdmin();
-            setMovementMessage("movementAdminMessage", "Approvals unlocked.");
-        } catch (error) {
-            pinInput.value = "";
-            setMovementMessage(
-                "movementAdminMessage",
-                `Could not unlock approvals: ${error.message}`,
-                "error"
-            );
-        }
-    }
-);
-document.getElementById("lockMovementAdmin")?.addEventListener(
-    "click",
-    lockMovementAdmin
-);
-document.getElementById("saveMovementStaffPin")?.addEventListener(
-    "click",
-    async () => {
-        const staffId = document.getElementById("movementPinStaff").value;
-        const pinInput = document.getElementById("movementStaffPin");
-
-        if (!movementAdminPin || !staffId) {
-            setMovementMessage(
-                "movementAdminMessage",
-                "Choose a staff member before setting a PIN.",
-                "error"
-            );
-            return;
-        }
-
-        try {
-            await window.posBackend.setStaffMovementPin(
-                Number(staffId),
-                pinInput.value.trim(),
-                movementAdminPin
-            );
-            pinInput.value = "";
-            setMovementMessage(
-                "movementAdminMessage",
-                "Staff movement PIN saved securely."
-            );
-            await restoreStaffMovementAdmin();
-        } catch (error) {
-            pinInput.value = "";
-            setMovementMessage(
-                "movementAdminMessage",
-                `Could not save staff PIN: ${error.message}`,
-                "error"
-            );
-        }
-    }
+    clockOutActiveStaff
 );
 
 function normalizeProductForBackend(product) {
@@ -981,7 +658,9 @@ function normalizeProductForBackend(product) {
         description: String(product.description || "").trim(),
         price: Number(product.price || 0),
         recipe: product.recipe || {},
-        active: product.available !== false
+        image: product.image || "",
+        active: product.available !== false,
+        discount_eligible: product.discountEligible === true
     };
 }
 
@@ -1066,6 +745,7 @@ function getProductData() {
             "LOMI",
         description: card.querySelector(".food-info p")?.textContent || "",
         available: card.dataset.productAvailable !== "false",
+        discountEligible: card.dataset.discountEligible === "true",
         image: card.querySelector(".food-picture img")?.src || "",
         recipe: card.recipe || {}
     }));
@@ -1075,8 +755,13 @@ function toLocalOrder(remoteOrder, items = [], payment = null) {
     const orderNumber = remoteOrder.order_number ?? remoteOrder.external_id ?? remoteOrder.id;
     return {
         databaseId: remoteOrder.id,
+        orderNumber: remoteOrder.order_number ?? null,
         id: String(orderNumber).startsWith("#") ? String(orderNumber) : `#${orderNumber}`,
-        createdAt: payment?.paid_at || new Date().toISOString(),
+        createdAt: payment?.paid_at || remoteOrder.confirmed_at || remoteOrder.created_at ||
+            remoteOrder.kitchen_orders?.[0]?.completed_at ||
+            remoteOrder.kitchen_orders?.[0]?.started_at || null,
+        paymentStatus: payment?.status || "Pending",
+        paidAmount: Number(payment?.amount || 0),
         type: remoteOrder.order_type || "Dine-in",
         table: remoteOrder.table_number || "—",
         items: Array.isArray(items) ? items.map(item => ({
@@ -1088,9 +773,26 @@ function toLocalOrder(remoteOrder, items = [], payment = null) {
         })) : [],
         total: Number(remoteOrder.total || 0),
         status: remoteOrder.status || "New",
+        voidReason: remoteOrder.void_reason || null,
+        voidedAt: remoteOrder.voided_at || null,
+        voidedByStaffName: remoteOrder.voided_by_staff_name || null,
+        inventoryDeducted: Boolean(remoteOrder.inventory_deducted),
+        inventoryRestored: Boolean(remoteOrder.inventory_restored),
+        isConfirmed: Boolean(remoteOrder.confirmation_key || remoteOrder.confirmed_at),
         paymentMethod: payment?.payment_method || remoteOrder.payment_method || null,
         deliveryChannel: remoteOrder.delivery_channel || null,
         deliveryOrderNumber: remoteOrder.delivery_order_number || null,
+        subtotalBeforeDiscount: Number(remoteOrder.subtotal_before_discount || 0),
+        discountType: remoteOrder.discount_type || null,
+        discountAmount: Number(remoteOrder.discount_amount || 0),
+        seniorDiscountAmount: Number(remoteOrder.senior_discount_amount || 0),
+        pwdDiscountAmount: Number(remoteOrder.pwd_discount_amount || 0),
+        vatExemptSales: Number(remoteOrder.vat_exempt_sales || 0),
+        vatRemoved: Number(remoteOrder.vat_removed || 0),
+        vatAmount: Number(remoteOrder.vat_amount || 0),
+        discountDetails: Array.isArray(remoteOrder.discount_details)
+            ? remoteOrder.discount_details
+            : [],
         staffId: remoteOrder.staff_id ?? null,
         staffName: remoteOrder.staff_name || null,
         inventoryDeducted: remoteOrder.inventory_deducted === true,
@@ -1206,7 +908,9 @@ async function retryPendingProductSync(showMessage = false) {
 
 async function saveInventoryItemToBackend(item) {
     if (!window.posBackend?.getInventory) {
-        return item;
+        throw new Error(
+            "The shared inventory service is unavailable. The change was not saved."
+        );
     }
 
     const payload = normalizeInventoryForBackend(item);
@@ -1227,9 +931,23 @@ async function saveInventoryItemToBackend(item) {
         ) || null;
     }
 
-    const response = existing
-        ? await window.posBackend.updateInventory(existing.id, payload)
-        : await window.posBackend.createInventory(payload);
+    const operationContext = existing
+        ? { action: "update", inventory_id: Number(existing.id) }
+        : { action: "create" };
+    const authorized = await window.requestManagerAuthorization(
+        "inventory_adjustment",
+        operationContext
+    );
+    if (!authorized) return null;
+
+    let response;
+    try {
+        response = existing
+            ? await window.posBackend.updateInventory(existing.id, payload)
+            : await window.posBackend.createInventory(payload);
+    } finally {
+        window.managerAuth?.clearAuthorization("inventory_adjustment");
+    }
     const saved = Array.isArray(response) ? response[0] : response;
 
     if (!saved || saved.id == null) {
@@ -1369,6 +1087,7 @@ async function syncOrderToBackendOnce(order) {
             ...order,
             status: persistedStatus
         });
+        await updateSalesReports();
         return remote;
     } catch (error) {
         console.error("Order backend sync failed:", error);
@@ -1411,8 +1130,12 @@ async function syncOrderStatusToBackend(order, status, previousStatus, row, kitc
         }
 
         await window.posBackend.updateOrder(order.databaseId, { status });
+        await updateSalesReports();
 
-        if (["Preparing", "Cancelled", "Rejected", "Refunded"].includes(status)) {
+        if (
+            document.body.dataset.interface === "admin" &&
+            ["Preparing", "Cancelled", "Rejected", "Refunded"].includes(status)
+        ) {
             const inventoryRefreshed = await restoreInventory();
             if (!inventoryRefreshed) {
                 showPOSSyncMessage(
@@ -1426,6 +1149,8 @@ async function syncOrderStatusToBackend(order, status, previousStatus, row, kitc
             } else {
                 showPOSSyncMessage("Order status and any inventory adjustment were saved.");
             }
+        } else if (document.body.dataset.interface !== "admin") {
+            showPOSSyncMessage("Order status was saved.");
         }
     } catch (error) {
         console.error("Order status backend sync failed:", error);
@@ -1484,6 +1209,9 @@ async function syncOrderStatusToBackend(order, status, previousStatus, row, kitc
         updateDashboard();
         showPOSSyncMessage(`Could not update order status: ${error.message}`, "error");
     } finally {
+        if (["Cancelled", "Rejected"].includes(status)) {
+            window.managerAuth?.clearAuthorization("order_void");
+        }
         pendingOrderStatusUpdates.delete(String(order.id));
         if (row?.querySelector(".order-status-select")) {
             row.querySelector(".order-status-select").disabled = false;
@@ -1530,6 +1258,7 @@ async function loadRelationalProducts() {
                 category: product.category || "Lomi",
                 description: product.description || "",
                 available: product.active !== false,
+                discountEligible: product.discount_eligible === true,
                 image: product.image || cached?.image || "",
                 recipe: product.recipe || {}
             };
@@ -1547,8 +1276,12 @@ async function loadRelationalInventory() {
     if (!window.posBackend?.getInventory) return false;
 
     try {
+        const activeInterface = document.body.dataset.interface;
         const remote = await window.posBackend.getInventory();
-        if (!Array.isArray(remote)) return false;
+        if (
+            !Array.isArray(remote) ||
+            document.body.dataset.interface !== activeInterface
+        ) return false;
 
         backendInventory = remote;
         const cachedInventory = readStoredData("foodHubInventory");
@@ -1584,31 +1317,33 @@ async function loadRelationalOrders() {
     if (!window.posBackend?.getOrders) return false;
 
     try {
-        const remoteOrders = await window.posBackend.getOrders();
-        if (!Array.isArray(remoteOrders)) return false;
+        const activeInterface = document.body.dataset.interface;
+        const remoteOrders = activeInterface === "admin"
+            ? await window.posBackend.getAdminOrders()
+            : await window.posBackend.getOrders();
+        if (
+            !Array.isArray(remoteOrders) ||
+            document.body.dataset.interface !== activeInterface
+        ) return false;
 
         backendOrders = remoteOrders;
 
         if (remoteOrders.length === 0) {
-            localStorage.setItem("foodHubOrders", JSON.stringify([]));
-            localStorage.setItem("foodHubKitchenOrders", JSON.stringify([]));
+            if (activeInterface !== "admin") {
+                localStorage.setItem("foodHubOrders", JSON.stringify([]));
+                localStorage.setItem("foodHubKitchenOrders", JSON.stringify([]));
+            }
             return true;
         }
 
-        const localOrders = [];
+        const localOrders = remoteOrders.map(mapSavedOrder);
 
-        for (const remoteOrder of remoteOrders) {
-            const items = remoteOrder.id != null && window.posBackend.getOrderItems
-                ? await window.posBackend.getOrderItems(remoteOrder.id)
-                : [];
-            const payments = remoteOrder.id != null && window.posBackend.getPayments
-                ? await window.posBackend.getPayments(remoteOrder.id)
-                : [];
-            const order = toLocalOrder(remoteOrder, items, payments?.[0]);
-            localOrders.push(order);
+        if (activeInterface !== "admin") {
+            localStorage.setItem("foodHubOrders", JSON.stringify(localOrders));
+            writeStoredData("foodHubOrderStatuses", Object.fromEntries(
+                localOrders.map(order => [order.id, order.status])
+            ));
         }
-
-        localStorage.setItem("foodHubOrders", JSON.stringify(localOrders));
 
         const kitchen = window.posBackend.getKitchenOrders
             ? await window.posBackend.getKitchenOrders()
@@ -1628,11 +1363,13 @@ async function loadRelationalOrders() {
             }
         }
 
-        localStorage.setItem("foodHubKitchenOrders", JSON.stringify(kitchenOrders));
+        if (activeInterface !== "admin") {
+            localStorage.setItem("foodHubKitchenOrders", JSON.stringify(kitchenOrders));
+        }
         return true;
     } catch (error) {
         console.error("Could not load relational orders:", error);
-        return false;
+        throw error;
     }
 }
 
@@ -1700,7 +1437,7 @@ function getKitchenContainer(status) {
         return document.getElementById("servingKitchenOrders");
     }
 
-    if (["Completed", "Delivered", "Cancelled", "Rejected", "Refunded"].includes(status)) {
+    if (["Completed", "Delivered", "Cancelled", "Rejected", "Refunded", "VOIDED"].includes(status)) {
         return null;
     }
 
@@ -1735,7 +1472,7 @@ function moveKitchenCard(orderId, status) {
 
 const pendingOrderStatusUpdates = new Set();
 
-function updateOrderStatus(orderId, status) {
+async function updateOrderStatus(orderId, status) {
     const ordersTableBody = document.getElementById("ordersTableBody");
     const normalizedOrderId = String(orderId);
     if (pendingOrderStatusUpdates.has(normalizedOrderId)) return;
@@ -1755,6 +1492,19 @@ function updateOrderStatus(orderId, status) {
     const previousStatus = targetOrder?.status ||
         row?.querySelector(".status")?.textContent.trim() ||
         "New";
+    const statusSelect = row?.querySelector(".order-status-select");
+    const restoreRequestedStatus = () => {
+        if (statusSelect) statusSelect.value = previousStatus;
+    };
+
+    if (["Cancelled", "Rejected", "Refunded", "VOIDED"].includes(status)) {
+        restoreRequestedStatus();
+        showPOSSyncMessage(
+            "Use the Void Order action with a reason and Manager PIN.",
+            "error"
+        );
+        return;
+    }
 
     pendingOrderStatusUpdates.add(normalizedOrderId);
     const statusClass = status.toLowerCase().replaceAll(" ", "-");
@@ -1894,12 +1644,21 @@ async function restoreProducts() {
             product.description,
             product.available,
             image,
-            product.recipe || {}
+            product.recipe || {},
+            product.discountEligible
         );
         if (product.databaseId != null) productCard.dataset.databaseId = product.databaseId;
         productGroups.get(category).appendChild(productCard);
 
-        const posCard = createPosProductCard(product.name, product.price, category, product.description, product.available, image);
+        const posCard = createPosProductCard(
+            product.name,
+            product.price,
+            category,
+            product.description,
+            product.available,
+            image,
+            product.discountEligible
+        );
         if (product.databaseId != null) posCard.dataset.databaseId = product.databaseId;
         document.querySelector("#pos .food-grid").appendChild(posCard);
         productAvailability[product.name] = product.available;
@@ -1940,9 +1699,17 @@ function getNotificationStorageKey(type) {
     return `foodHub${type}:${userId}`;
 }
 
+function isSystemErrorNotification(item) {
+    const type = String(item?.type || "").toLowerCase();
+    return type.includes("error") || item?.target === "system";
+}
+
 function getAppNotifications() {
     const notifications = readStoredData(getNotificationStorageKey("Notifications"));
-    return Array.isArray(notifications) ? notifications : [];
+    if (!Array.isArray(notifications)) {
+        return [];
+    }
+    return notifications.filter(item => !isSystemErrorNotification(item));
 }
 
 function renderNotifications() {
@@ -2133,42 +1900,145 @@ function getChangeLabel(current, previous) {
     return `${(((current - previous) / previous) * 100).toFixed(1)}% from yesterday`;
 }
 
+// Reports never read localStorage. All views and exports share saved DB rows.
+let reportOrders = [];
+let reportLoadTask = null;
+const restaurantTimeZone = "Asia/Manila";
+function reportDateKey(value) {
+    const date = new Date(value);
+    return value && !Number.isNaN(date.getTime())
+        ? new Intl.DateTimeFormat("en-CA", {
+            timeZone: restaurantTimeZone, year: "numeric", month: "2-digit", day: "2-digit"
+        }).format(date) : null;
+}
+function reportDateLabel(value, includeTime = false) {
+    return value ? new Date(value).toLocaleString("en-US", {
+        timeZone: restaurantTimeZone, dateStyle: "medium",
+        ...(includeTime ? { timeStyle: "short" } : {})
+    }) : "Unknown date";
+}
+function mapSavedOrder(remote) {
+    const payments = (remote.payments || []).slice().sort((a, b) =>
+        Number(b.id) - Number(a.id));
+    return toLocalOrder(remote, remote.order_items || [], payments[0]);
+}
+function isValidSale(order) {
+    return ["Completed", "Delivered"].includes(order.status) &&
+        order.paymentStatus === "Paid" && order.paidAmount >= order.total &&
+        order.items.length > 0 && Boolean(order.createdAt);
+}
+function isDiscountedSale(order) {
+    return Number(order.discountAmount || 0) > 0 ||
+        Number(order.vatRemoved || 0) > 0 ||
+        Boolean(order.discountType);
+}
+function reportDailySummary(orders) {
+    const days = new Map();
+    orders.forEach(order => {
+        const key = reportDateKey(order.createdAt) || "Unknown date";
+        if (!days.has(key)) days.set(key, {
+            date: reportDateLabel(order.createdAt),
+            total: 0,
+            completed: 0,
+            cancelled: 0,
+            sales: 0,
+            regularSales: 0,
+            discountedSales: 0,
+            seniorDiscounts: 0,
+            pwdDiscounts: 0
+        });
+        const day = days.get(key);
+        day.total++;
+        day.completed += ["Completed", "Delivered"].includes(order.status) ? 1 : 0;
+        day.cancelled += ["Cancelled", "Rejected", "VOIDED"].includes(order.status) ? 1 : 0;
+        if (isValidSale(order)) {
+            day.sales += order.total;
+            if (isDiscountedSale(order)) {
+                day.discountedSales += order.total;
+            } else {
+                day.regularSales += order.total;
+            }
+            day.seniorDiscounts += order.seniorDiscountAmount || 0;
+            day.pwdDiscounts += order.pwdDiscountAmount || 0;
+        }
+    });
+    return [...days.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([, day]) => day);
+}
+async function updateSalesReports() {
+    if (
+        document.body.dataset.interface !== "admin" ||
+        !window.posBackend?.getAdminOrders
+    ) return false;
+    try {
+        if (!reportLoadTask) {
+            reportLoadTask = window.posBackend.getAdminOrders().finally(() => {
+                reportLoadTask = null;
+            });
+        }
+        const rows = await reportLoadTask;
+        if (document.body.dataset.interface !== "admin") return false;
+        if (!Array.isArray(rows)) throw new Error("Invalid transaction history response.");
+        reportOrders = rows.map(mapSavedOrder);
+        renderSalesReports();
+        const incomplete = reportOrders.filter(order => !order.createdAt || !order.items.length);
+        if (incomplete.length) {
+            document.getElementById("reportOrdersNote").textContent =
+                `${incomplete.length} historical order(s) have missing saved details; select All to inspect.`;
+        }
+        return true;
+    } catch (error) {
+        ["reportTotalSales", "reportTotalOrders", "reportAverageOrder", "reportCancelledOrders"]
+            .forEach(id => { document.getElementById(id).textContent = "—"; });
+        ["salesReportBody", "salesTransactionsBody"].forEach((id, index) => {
+            const body = document.getElementById(id);
+            body.replaceChildren();
+            const cell = body.insertRow().insertCell();
+            cell.colSpan = index === 0 ? 9 : 12;
+            cell.textContent = `Unable to load saved transactions: ${error.message}`;
+        });
+        return false;
+    }
+}
 function getOrdersForReport() {
-    const storedOrders = readStoredData("foodHubOrders");
-    const orders = Array.isArray(storedOrders) ? storedOrders : [];
     const period = document.getElementById("reportPeriod")?.value || "Today";
-
-    if (period === "All") {
-        return orders;
-    }
-
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-
-    if (period === "This Week") {
-        start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-    } else if (period === "This Month") {
-        start.setDate(1);
-    } else if (period === "This Year") {
-        start.setMonth(0, 1);
-    }
-
-    return orders.filter(order => {
-        const orderDate = new Date(order.createdAt);
-        return !Number.isNaN(orderDate.getTime()) && orderDate >= start;
+    if (period === "All") return reportOrders;
+    const todayKey = reportDateKey(new Date());
+    const start = new Date(`${todayKey}T00:00:00Z`);
+    if (period === "This Week") start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+    else if (period === "This Month") start.setUTCDate(1);
+    else if (period === "This Year") start.setUTCMonth(0, 1);
+    const startKey = start.toISOString().slice(0, 10);
+    return reportOrders.filter(order => {
+        const key = reportDateKey(order.createdAt);
+        return key && key >= startKey && key <= todayKey;
     });
 }
 
-function updateSalesReports() {
+function renderSalesReports() {
     const savedOrders = getOrdersForReport();
     const completedOrders = savedOrders.filter(order => order.status === "Completed");
     const cancelledOrders = savedOrders.filter(order =>
-        ["Cancelled", "Rejected"].includes(order.status)
+        ["Cancelled", "Rejected", "VOIDED"].includes(order.status)
     );
-    const totalSales = savedOrders
-        .filter(order => !["Cancelled", "Rejected", "Refunded"].includes(order.status))
-        .reduce((sum, order) => sum + Number(order.total || 0), 0);
-    const averageOrder = savedOrders.length ? totalSales / savedOrders.length : 0;
+    const validSales = savedOrders.filter(isValidSale);
+    const totalSales = validSales.reduce((sum, order) => sum + order.total, 0);
+    const averageOrder = validSales.length ? totalSales / validSales.length : 0;
+    const regularSales = validSales.reduce(
+        (sum, order) => sum + (isDiscountedSale(order) ? 0 : order.total),
+        0
+    );
+    const discountedSales = validSales.reduce(
+        (sum, order) => sum + (isDiscountedSale(order) ? order.total : 0),
+        0
+    );
+    const seniorDiscounts = validSales.reduce(
+        (sum, order) => sum + (order.seniorDiscountAmount || 0),
+        0
+    );
+    const pwdDiscounts = validSales.reduce(
+        (sum, order) => sum + (order.pwdDiscountAmount || 0),
+        0
+    );
 
     const reportTotalSales = document.getElementById("reportTotalSales");
     const reportTotalOrders = document.getElementById("reportTotalOrders");
@@ -2180,8 +2050,16 @@ function updateSalesReports() {
     const reportCancelledNote = document.getElementById("reportCancelledNote");
     const salesReportBody = document.getElementById("salesReportBody");
     const salesTransactionsBody = document.getElementById("salesTransactionsBody");
+    const reportRegularSales = document.getElementById("reportRegularSales");
+    const reportDiscountedSales = document.getElementById("reportDiscountedSales");
+    const reportSeniorDiscounts = document.getElementById("reportSeniorDiscounts");
+    const reportPwdDiscounts = document.getElementById("reportPwdDiscounts");
 
     if (reportTotalSales) reportTotalSales.textContent = `₱${totalSales.toFixed(2)}`;
+    if (reportRegularSales) reportRegularSales.textContent = `₱${regularSales.toFixed(2)}`;
+    if (reportDiscountedSales) reportDiscountedSales.textContent = `₱${discountedSales.toFixed(2)}`;
+    if (reportSeniorDiscounts) reportSeniorDiscounts.textContent = `₱${seniorDiscounts.toFixed(2)}`;
+    if (reportPwdDiscounts) reportPwdDiscounts.textContent = `₱${pwdDiscounts.toFixed(2)}`;
     if (reportTotalOrders) reportTotalOrders.textContent = savedOrders.length;
     if (reportAverageOrder) reportAverageOrder.textContent = `₱${averageOrder.toFixed(2)}`;
     if (reportCancelledOrders) reportCancelledOrders.textContent = cancelledOrders.length;
@@ -2197,24 +2075,15 @@ function updateSalesReports() {
         salesReportBody.innerHTML = "";
 
         if (savedOrders.length === 0) {
-            salesReportBody.innerHTML = `<tr><td colspan="5">No orders recorded yet.</td></tr>`;
+            salesReportBody.innerHTML = `<tr><td colspan="9">No orders recorded yet.</td></tr>`;
             if (salesTransactionsBody) {
-                salesTransactionsBody.innerHTML = `<tr><td colspan="6">No transactions recorded yet.</td></tr>`;
+                salesTransactionsBody.innerHTML = `<tr><td colspan="12">No transactions recorded yet.</td></tr>`;
             }
             return;
         }
 
-        const ordersByDate = {};
-        savedOrders.forEach(order => {
-            const date = order.createdAt ? new Date(order.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) : "Current session";
-            ordersByDate[date] ||= { total: 0, completed: 0, cancelled: 0, sales: 0 };
-            ordersByDate[date].total += 1;
-            ordersByDate[date].completed += order.status === "Completed" ? 1 : 0;
-            ordersByDate[date].cancelled += ["Cancelled", "Rejected"].includes(order.status) ? 1 : 0;
-            ordersByDate[date].sales += ["Cancelled", "Rejected", "Refunded"].includes(order.status) ? 0 : Number(order.total || 0);
-        });
-
-        Object.entries(ordersByDate).forEach(([date, summary]) => {
+        reportDailySummary(savedOrders).forEach(summary => {
+            const date = summary.date;
             salesReportBody.insertAdjacentHTML("beforeend", `
                 <tr>
                     <td>${date}</td>
@@ -2222,70 +2091,378 @@ function updateSalesReports() {
                     <td>${summary.completed}</td>
                     <td>${summary.cancelled}</td>
                     <td><strong>₱${summary.sales.toFixed(2)}</strong></td>
+                    <td>₱${summary.regularSales.toFixed(2)}</td>
+                    <td>₱${summary.discountedSales.toFixed(2)}</td>
+                    <td>₱${summary.seniorDiscounts.toFixed(2)}</td>
+                    <td>₱${summary.pwdDiscounts.toFixed(2)}</td>
                 </tr>
             `);
         });
     }
 
     if (salesTransactionsBody) {
-        salesTransactionsBody.innerHTML = savedOrders.length
-            ? savedOrders.slice().reverse().map(order => {
-                const date = order.createdAt
-                    ? new Date(order.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
-                    : "Current session";
-                const products = order.items.map(item => `${item.quantity}x ${item.name}`).join(", ");
+        populateReportStaffFilter();
+        const transactions = getFilteredTransactions();
+        const subtitle = document.getElementById("reportTransactionsSubtitle");
+        if (subtitle) {
+            subtitle.textContent = transactions.length === savedOrders.length
+                ? `Complete transaction history with staff accountability (${savedOrders.length})`
+                : `Showing ${transactions.length} of ${savedOrders.length} transactions`;
+        }
+        salesTransactionsBody.innerHTML = transactions.length
+            ? transactions.map(order => {
                 const status = order.status || "Preparing";
+                const products = order.items.map(item => `${item.quantity}x ${escapeReportHtml(item.name)}`).join(", ") || "Missing saved product details";
+                const discountLabel = Number(order.discountAmount || 0) > 0
+                    ? `-₱${Number(order.discountAmount).toFixed(2)}`
+                    : "—";
+                const staffName = order.staffName || "Unattributed";
+                const staffId = order.staffId != null ? String(order.staffId) : "—";
+                const subtotal = Number(order.subtotalBeforeDiscount ||
+                    order.items.reduce((sum, item) => sum + item.price * item.quantity, 0));
 
                 return `
                     <tr>
-                        <td><strong>${order.id}</strong></td>
-                        <td>${date}</td>
+                        <td><strong>#${escapeReportHtml(order.databaseId ?? order.id)}</strong></td>
+                        <td>${escapeReportHtml(order.id)}</td>
+                        <td>${escapeReportHtml(staffName)}</td>
+                        <td>${escapeReportHtml(staffId)}</td>
+                        <td>${reportDateLabel(order.createdAt, true)}</td>
                         <td>${products}</td>
-                        <td>${order.paymentMethod || "—"}</td>
-                        <td><span class="status ${status.toLowerCase().replaceAll(" ", "-")}">${status}</span></td>
+                        <td>${escapeReportHtml(order.paymentMethod || "—")}</td>
+                        <td>₱${subtotal.toFixed(2)}</td>
+                        <td>${discountLabel}</td>
                         <td><strong>₱${Number(order.total || 0).toFixed(2)}</strong></td>
+                        <td>
+                            <span class="status ${status.toLowerCase().replaceAll(" ", "-")}">${escapeReportHtml(status)}</span>
+                            ${order.voidReason ? `<small class="void-reason">Reason: ${escapeReportHtml(order.voidReason)}</small>` : ""}
+                        </td>
+                        <td>
+                            <button class="small-btn transaction-detail-btn" type="button" data-order-database-id="${escapeReportHtml(order.databaseId ?? "")}">View</button>
+                        </td>
                     </tr>
                 `;
             }).join("")
-            : `<tr><td colspan="6">No transactions recorded yet.</td></tr>`;
+            : `<tr><td colspan="12">No transactions match the current filters.</td></tr>`;
+
+        salesTransactionsBody.querySelectorAll(".transaction-detail-btn").forEach(button => {
+            button.addEventListener("click", () => {
+                void openTransactionDetail(button.dataset.orderDatabaseId);
+            });
+        });
     }
 }
 
-function exportSalesReport() {
+// Normalise any stored status into one of the four accountability states.
+function transactionStatusGroup(status) {
+    const value = String(status || "").trim().toLowerCase();
+    if (["voided", "cancelled", "rejected"].includes(value)) return "voided";
+    if (["refunded"].includes(value)) return "refunded";
+    if (["completed", "delivered"].includes(value)) return "completed";
+    return "pending";
+}
+
+let lastTransactionStaffOptions = "";
+function populateReportStaffFilter() {
+    const select = document.getElementById("reportStaffFilter");
+    if (!select) return;
+    const options = new Map();
+    reportOrders.forEach(order => {
+        if (order.staffId == null) return;
+        const label = order.staffName || `Staff ${order.staffId}`;
+        options.set(String(order.staffId), `${label} (#${order.staffId})`);
+    });
+    const signature = [...options.entries()].map(([id, label]) => `${id}:${label}`).join("|");
+    if (signature === lastTransactionStaffOptions) return;
+    lastTransactionStaffOptions = signature;
+    const selected = select.value;
+    select.replaceChildren();
+    const all = document.createElement("option");
+    all.value = "";
+    all.textContent = "All staff";
+    select.appendChild(all);
+    [...options.entries()]
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .forEach(([id, label]) => {
+            const option = document.createElement("option");
+            option.value = id;
+            option.textContent = label;
+            select.appendChild(option);
+        });
+    if ([...select.options].some(option => option.value === selected)) {
+        select.value = selected;
+    }
+}
+
+function getFilteredTransactions() {
+    let orders = getOrdersForReport();
+    const staffId = document.getElementById("reportStaffFilter")?.value || "";
+    const staffIdSearch = document.getElementById("reportStaffIdFilter")?.value.trim() || "";
+    const statusFilter = document.getElementById("reportStatusFilter")?.value || "";
+    const transactionSearch = document.getElementById("reportTransactionFilter")?.value
+        .trim().replace(/^#/, "") || "";
+    const dateFilter = document.getElementById("reportDateFilter")?.value || "";
+
+    if (staffId) {
+        orders = orders.filter(order => String(order.staffId) === staffId);
+    }
+    if (staffIdSearch) {
+        orders = orders.filter(order => order.staffId != null &&
+            String(order.staffId).includes(staffIdSearch));
+    }
+    if (statusFilter) {
+        const wanted = transactionStatusGroup(statusFilter);
+        orders = orders.filter(order => transactionStatusGroup(order.status) === wanted);
+    }
+    if (transactionSearch) {
+        const needle = transactionSearch.toLowerCase();
+        orders = orders.filter(order =>
+            String(order.databaseId ?? "").includes(needle) ||
+            String(order.id ?? "").toLowerCase().includes(needle) ||
+            String(order.orderNumber ?? "").toLowerCase().includes(needle));
+    }
+    if (dateFilter) {
+        orders = orders.filter(order => reportDateKey(order.createdAt) === dateFilter);
+    }
+
+    return orders.slice().sort((a, b) =>
+        (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+}
+
+function clearReportFilters() {
+    [
+        "reportStaffFilter",
+        "reportStaffIdFilter",
+        "reportStatusFilter",
+        "reportTransactionFilter",
+        "reportDateFilter"
+    ].forEach(id => {
+        const element = document.getElementById(id);
+        if (element) element.value = "";
+    });
+    renderSalesReports();
+}
+
+let transactionDetailRequestToken = 0;
+function closeTransactionDetail() {
+    const modal = document.getElementById("transactionDetailModal");
+    if (modal) {
+        modal.classList.add("hidden");
+        modal.setAttribute("aria-hidden", "true");
+    }
+    transactionDetailRequestToken++;
+}
+
+function transactionDetailRow(label, value) {
+    return `<div class="order-view-row"><span>${escapeReportHtml(label)}</span><strong>${value}</strong></div>`;
+}
+
+function renderTransactionDetail(data) {
+    const order = data.order || {};
+    const staff = data.staff;
+    const items = Array.isArray(order.order_items) ? order.order_items : [];
+    const payments = Array.isArray(order.payments) ? order.payments : [];
+    const discountDetails = Array.isArray(order.discount_details) ? order.discount_details : [];
+    const voidAudit = Array.isArray(data.void_audit) ? data.void_audit : [];
+    const managerAuth = Array.isArray(data.manager_authorizations) ? data.manager_authorizations : [];
+    const status = order.status || "Pending";
+
+    const itemRows = items.length
+        ? items.map(item => `<div class="receipt-row"><span>${Number(item.quantity)}x ${escapeReportHtml(item.product_name)}</span><strong>₱${(Number(item.price || 0) * Number(item.quantity || 0)).toFixed(2)}</strong></div>`).join("")
+        : `<p class="discount-empty-state">No saved line items.</p>`;
+
+    const paymentRows = payments.length
+        ? payments.map(payment => `<div class="receipt-row"><span>${escapeReportHtml(payment.payment_method)} · ${escapeReportHtml(payment.status)}${payment.paid_at ? ` · ${reportDateLabel(payment.paid_at, true)}` : ""}</span><strong>₱${Number(payment.amount || 0).toFixed(2)}</strong></div>`).join("")
+        : `<p class="discount-empty-state">No payment recorded.</p>`;
+
+    const discountRows = discountDetails.length
+        ? discountDetails.map(detail => `<div class="receipt-row receipt-discount-beneficiary"><span>${escapeReportHtml(detail.type === "SC" ? "Senior Citizen" : "PWD")}: ${escapeReportHtml(detail.beneficiary_name || "")} <small>${escapeReportHtml(detail.id_type || "")} · Ref ${escapeReportHtml(detail.reference_masked || "")}</small></span><strong>-₱${Number(detail.discount_amount || 0).toFixed(2)}</strong></div>`).join("")
+        : `<p class="discount-empty-state">No statutory discount applied.</p>`;
+
+    const staffBlock = staff
+        ? `
+            ${transactionDetailRow("Staff name", escapeReportHtml(staff.name || order.staff_name || "—"))}
+            ${transactionDetailRow("Staff ID", escapeReportHtml(staff.id))}
+            ${transactionDetailRow("Staff role", escapeReportHtml(staff.role || "—"))}
+            ${transactionDetailRow("Staff account", staff.active === false ? "Deactivated (history retained)" : "Active")}
+        `
+        : `
+            ${transactionDetailRow("Staff name", escapeReportHtml(order.staff_name || "Unattributed"))}
+            ${transactionDetailRow("Staff ID", order.staff_id != null ? escapeReportHtml(order.staff_id) : "—")}
+            <p class="void-order-notice">No linked staff record was found for this transaction. This may be a legacy order created before staff attribution was enforced.</p>
+        `;
+
+    const managerRows = managerAuth.length
+        ? managerAuth.map(entry => `<div class="receipt-row"><span>${escapeReportHtml(entry.operation)} · ${escapeReportHtml(entry.result)}${entry.requesting_staff_name ? ` · ${escapeReportHtml(entry.requesting_staff_name)}` : ""}</span><small>${reportDateLabel(entry.created_at, true)}</small></div>`).join("")
+        : `<p class="discount-empty-state">No manager authorization records.</p>`;
+
+    const voidRows = voidAudit.length
+        ? voidAudit.map(entry => `
+            <div class="transaction-detail-section">
+                ${transactionDetailRow("Voided by", escapeReportHtml(entry.requesting_staff_name || "—"))}
+                ${transactionDetailRow("Void reason", escapeReportHtml(entry.reason || "—"))}
+                ${transactionDetailRow("Original amount", `₱${Number(entry.original_amount || 0).toFixed(2)}`)}
+                ${transactionDetailRow("Payment status at void", escapeReportHtml(entry.payment_status || "—"))}
+                ${transactionDetailRow("Inventory restored", entry.inventory_restored ? "Yes" : "No")}
+                ${transactionDetailRow("Voided at", reportDateLabel(entry.created_at, true))}
+            </div>
+        `).join("")
+        : `<p class="discount-empty-state">No void or refund history for this transaction.</p>`;
+
+    return `
+        <section class="transaction-detail-section">
+            <h4>Transaction</h4>
+            ${transactionDetailRow("Transaction ID", escapeReportHtml(order.id))}
+            ${transactionDetailRow("Order number", escapeReportHtml(order.order_number || "—"))}
+            ${transactionDetailRow("Date and time", reportDateLabel(order.created_at || order.confirmed_at, true))}
+            ${transactionDetailRow("Type", escapeReportHtml(order.order_type || "—"))}
+            ${transactionDetailRow("Status", `<span class="status ${status.toLowerCase().replaceAll(" ", "-")}">${escapeReportHtml(status)}</span>`)}
+        </section>
+
+        <section class="transaction-detail-section">
+            <h4>Staff accountability</h4>
+            ${staffBlock}
+        </section>
+
+        <section class="transaction-detail-section">
+            <h4>Order details</h4>
+            <div class="receipt-items">${itemRows}</div>
+        </section>
+
+        <section class="transaction-detail-section">
+            <h4>Payment</h4>
+            ${transactionDetailRow("Payment method", escapeReportHtml(order.payment_method || "—"))}
+            ${paymentRows}
+            ${transactionDetailRow("Subtotal", `₱${Number(order.subtotal_before_discount || 0).toFixed(2)}`)}
+            ${transactionDetailRow("Discount", `-₱${Number(order.discount_amount || 0).toFixed(2)}`)}
+            ${Number(order.vat_removed || 0) > 0 ? transactionDetailRow("VAT removed", `-₱${Number(order.vat_removed || 0).toFixed(2)}`) : ""}
+            ${Number(order.delivery_fee || 0) > 0 ? transactionDetailRow("Delivery fee", `₱${Number(order.delivery_fee || 0).toFixed(2)}`) : ""}
+            ${transactionDetailRow("Total amount", `<strong>₱${Number(order.total || 0).toFixed(2)}</strong>`)}
+        </section>
+
+        <section class="transaction-detail-section">
+            <h4>Applied discounts</h4>
+            ${discountRows}
+        </section>
+
+        <section class="transaction-detail-section">
+            <h4>Manager authorization records</h4>
+            ${managerRows}
+        </section>
+
+        <section class="transaction-detail-section">
+            <h4>Void / refund history</h4>
+            ${voidRows}
+        </section>
+    `;
+}
+
+async function openTransactionDetail(databaseId) {
+    if (!databaseId || !window.posBackend?.getAdminOrderAudit) return;
+    const modal = document.getElementById("transactionDetailModal");
+    const content = document.getElementById("transactionDetailContent");
+    if (!modal || !content) return;
+
+    const token = ++transactionDetailRequestToken;
+    content.innerHTML = `<p class="transaction-detail-loading">Loading transaction record...</p>`;
+    modal.classList.remove("hidden");
+    modal.setAttribute("aria-hidden", "false");
+
+    try {
+        const data = await window.posBackend.getAdminOrderAudit(databaseId);
+        if (token !== transactionDetailRequestToken) return;
+        content.innerHTML = renderTransactionDetail(data);
+    } catch (error) {
+        if (token !== transactionDetailRequestToken) return;
+        content.innerHTML = `<p class="void-order-error">Could not load the transaction record: ${escapeReportHtml(error.message)}</p>`;
+    }
+}
+
+function escapeReportHtml(value) {
+    const span = document.createElement("span");
+    span.textContent = String(value);
+    return span.innerHTML;
+}
+async function exportSalesReport() {
+    if (!await updateSalesReports()) {
+        alert("Export cancelled: saved transactions could not be retrieved.");
+        return;
+    }
     const orders = getOrdersForReport();
-    const activeOrders = orders.filter(order =>
-        !["Cancelled", "Rejected", "Refunded"].includes(order.status)
-    );
+    const activeOrders = orders.filter(isValidSale);
     const totalSales = activeOrders.reduce((sum, order) => sum + Number(order.total || 0), 0);
     const cancelledOrders = orders.filter(order =>
-        ["Cancelled", "Rejected"].includes(order.status)
+        ["Cancelled", "Rejected", "VOIDED"].includes(order.status)
     ).length;
-    const averageOrder = orders.length ? totalSales / orders.length : 0;
+    const averageOrder = activeOrders.length ? totalSales / activeOrders.length : 0;
+    const regularSales = activeOrders.reduce(
+        (sum, order) => sum + (isDiscountedSale(order) ? 0 : Number(order.total || 0)),
+        0
+    );
+    const discountedSales = activeOrders.reduce(
+        (sum, order) => sum + (isDiscountedSale(order) ? Number(order.total || 0) : 0),
+        0
+    );
+    const seniorDiscounts = activeOrders.reduce(
+        (sum, order) => sum + Number(order.seniorDiscountAmount || 0),
+        0
+    );
+    const pwdDiscounts = activeOrders.reduce(
+        (sum, order) => sum + Number(order.pwdDiscountAmount || 0),
+        0
+    );
     const escapeCsv = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
-    const formatDate = order => order.createdAt
-        ? new Date(order.createdAt).toLocaleString("en-US")
-        : "Current session";
+    const formatDate = order => reportDateLabel(order.createdAt, true);
     const rows = [
         [`Sales Report — ${document.getElementById("reportPeriod")?.value || "Today"}`],
         ["Generated", new Date().toLocaleString("en-US")],
         [],
         ["Summary"],
         ["Total Sales", totalSales.toFixed(2)],
+        ["Regular Sales", regularSales.toFixed(2)],
+        ["Discounted Sales", discountedSales.toFixed(2)],
+        ["Senior Citizen Discounts", seniorDiscounts.toFixed(2)],
+        ["PWD Discounts", pwdDiscounts.toFixed(2)],
         ["Total Orders", orders.length],
         ["Average Order", averageOrder.toFixed(2)],
-        ["Cancelled Orders", cancelledOrders],
+        ["Cancelled / Voided Orders", cancelledOrders],
         [],
-        ["Order ID", "Date", "Products", "Payment", "Status", "Total"]
+        [
+            "Date", "Total Orders", "Completed", "Cancelled / Voided", "Total Sales",
+            "Regular Sales", "Discounted Sales", "SC Discounts", "PWD Discounts"
+        ],
+        ...reportDailySummary(orders).map(day => [
+            day.date, day.total, day.completed, day.cancelled, day.sales.toFixed(2),
+            day.regularSales.toFixed(2), day.discountedSales.toFixed(2),
+            day.seniorDiscounts.toFixed(2), day.pwdDiscounts.toFixed(2)
+        ]),
+        [],
+        [
+            "Transaction ID", "Order Number", "Staff Name", "Staff ID", "Date and Time",
+            "Order Details", "Payment", "Subtotal", "Discount", "Total", "Status",
+            "Void reason", "Discount type", "SC discount", "PWD discount"
+        ]
     ];
 
     orders.slice().reverse().forEach(order => {
+        const subtotal = Number(order.subtotalBeforeDiscount ||
+            order.items.reduce((sum, item) => sum + item.price * item.quantity, 0));
         rows.push([
-            order.id,
+            order.databaseId ?? order.id,
+            order.orderNumber ?? order.id,
+            order.staffName || "Unattributed",
+            order.staffId ?? "",
             formatDate(order),
             order.items.map(item => `${item.quantity}x ${item.name}`).join(", "),
             order.paymentMethod || "",
-            order.status || "Preparing",
-            Number(order.total || 0).toFixed(2)
+            subtotal.toFixed(2),
+            Number(order.discountAmount || 0).toFixed(2),
+            Number(order.total || 0).toFixed(2),
+            order.status || "Pending",
+            order.voidReason || "",
+            order.discountType || "",
+            Number(order.seniorDiscountAmount || 0).toFixed(2),
+            Number(order.pwdDiscountAmount || 0).toFixed(2)
         ]);
     });
 
@@ -2303,17 +2480,64 @@ function exportSalesReport() {
 
 document.getElementById("exportSalesReport")?.addEventListener("click", exportSalesReport);
 document.getElementById("reportPeriod")?.addEventListener("change", updateSalesReports);
+[
+    "reportStaffFilter",
+    "reportStaffIdFilter",
+    "reportStatusFilter",
+    "reportTransactionFilter",
+    "reportDateFilter"
+].forEach(id => {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.addEventListener(element.tagName === "SELECT" ? "change" : "input", () => {
+        renderSalesReports();
+    });
+});
+document.getElementById("clearReportFilters")?.addEventListener("click", clearReportFilters);
+document.getElementById("transactionDetailModal")?.addEventListener("click", event => {
+    if (event.target.id === "transactionDetailModal") closeTransactionDetail();
+});
+document.getElementById("managerPinChangeForm")?.addEventListener(
+    "submit",
+    async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const newPin = document.getElementById("managerNewPin").value;
+        const confirmPin = document.getElementById("managerConfirmPin").value;
+        const message = document.getElementById("managerPinChangeMessage");
+
+        message.textContent = "";
+        message.classList.remove("backend-error");
+        try {
+            const authorized = window.managerAuth?.hasAuthorization(
+                "manager_pin_change"
+            ) || await window.requestManagerAuthorization("manager_pin_change");
+            if (!authorized) return;
+
+            await window.posBackend.changeManagerPin(newPin, confirmPin);
+            form.reset();
+            window.managerAuth.clearAuthorization();
+            document.getElementById("managerAccessMessage").textContent =
+                "Manager PIN updated. Verify again to reopen the Admin Dashboard.";
+            window.showHomePage();
+        } catch (error) {
+            message.textContent = error.message;
+            message.classList.add("backend-error");
+        }
+    }
+);
 
 function updateDashboard() {
-    const savedOrders = readStoredData("foodHubOrders");
-    const orders = Array.isArray(savedOrders) ? savedOrders : [];
+    if (document.body.dataset.interface !== "admin") return;
+
+    const orders = backendOrders.map(mapSavedOrder);
     const todayKey = new Date().toDateString();
     const todayOrders = orders.filter(order => order.createdAt && new Date(order.createdAt).toDateString() === todayKey);
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     const yesterdayOrders = orders.filter(order => order.createdAt && new Date(order.createdAt).toDateString() === yesterday.toDateString());
-    const todaySales = todayOrders.filter(order => !["Cancelled", "Rejected", "Refunded"].includes(order.status)).reduce((sum, order) => sum + Number(order.total || 0), 0);
-    const yesterdaySales = yesterdayOrders.filter(order => !["Cancelled", "Rejected", "Refunded"].includes(order.status)).reduce((sum, order) => sum + Number(order.total || 0), 0);
+    const todaySales = todayOrders.filter(order => !["Cancelled", "Rejected", "Refunded", "VOIDED"].includes(order.status)).reduce((sum, order) => sum + Number(order.total || 0), 0);
+    const yesterdaySales = yesterdayOrders.filter(order => !["Cancelled", "Rejected", "Refunded", "VOIDED"].includes(order.status)).reduce((sum, order) => sum + Number(order.total || 0), 0);
     const completedOrders = orders.filter(order => order.status === "Completed").length;
     const lowStock = document.querySelectorAll("#inventoryTableBody .stock.low").length;
 
@@ -2336,16 +2560,31 @@ function updateDashboard() {
     if (lowStockElement) lowStockElement.textContent = lowStock;
 
     if (recentOrdersElement) {
-        recentOrdersElement.innerHTML = orders.slice(-5).reverse().map(order => `
+        const recentOrders = orders.slice(-5).reverse();
+        recentOrdersElement.innerHTML = recentOrders.map(order => `
             <tr>
                 <td><strong>${order.id}</strong></td>
                 <td>${order.deliveryChannel ? `${order.deliveryChannel} #${order.deliveryOrderNumber}` : order.table}</td>
                 <td>${order.items.map(item => `${item.quantity}x ${item.name}`).join(", ")}</td>
+                <td>${order.staffName || "—"}</td>
                 <td>₱${Number(order.total || 0).toFixed(2)}</td>
-                <td>${order.paymentMethod || "—"}</td>
+                <td>${order.paymentMethod || "â€”"}</td>
                 <td><span class="status ${(order.status || "Preparing").toLowerCase().replaceAll(" ", "-")}">${order.status || "Preparing"}</span></td>
+                <td>
+                    <button class="recent-order-void" type="button" ${orderCanBeVoided(order) ? "" : "hidden"}>
+                        Void
+                    </button>
+                    <button class="recent-order-delete" type="button" title="Delete order" aria-label="Delete order ${order.id}" ${order.isConfirmed || order.inventoryDeducted || order.status === "VOIDED" ? "hidden" : ""}>
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </td>
             </tr>
         `).join("");
+
+        recentOrdersElement.querySelectorAll("tr").forEach((row, index) => {
+            row.dataset.orderId = String(recentOrders[index].id);
+            row.orderData = recentOrders[index];
+        });
     }
 
     if (topProductsElement) {
@@ -2407,7 +2646,7 @@ function updateDashboard() {
         const bucketSales = buckets.map(bucket => orders
             .filter(order => {
                 const orderDate = new Date(order.createdAt);
-                return !["Cancelled", "Rejected", "Refunded"].includes(order.status) &&
+                return !["Cancelled", "Rejected", "Refunded", "VOIDED"].includes(order.status) &&
                     !Number.isNaN(orderDate.getTime()) &&
                     bucket.matches(orderDate);
             })
@@ -2438,8 +2677,22 @@ async function clearPastOrders() {
     }
 
     try {
+        if (!activeStaffSession) {
+            showPOSSyncMessage(
+                "A staff member must be clocked in before deleting orders.",
+                "error"
+            );
+            return;
+        }
+        const authorized = await window.requestManagerAuthorization(
+            "order_void",
+            { action: "delete_all" }
+        );
+        if (!authorized) return;
         await window.posBackend.deleteOrders();
+        window.managerAuth?.clearAuthorization("order_void");
     } catch (error) {
+        window.managerAuth?.clearAuthorization("order_void");
         showPOSSyncMessage(`Could not remove orders: ${error.message}`, "error");
         return;
     }
@@ -2455,11 +2708,130 @@ async function clearPastOrders() {
 }
 
 async function refreshAllOrders() {
-    const refreshed = await refreshOrdersFromBackend();
-    if (!refreshed) {
-        showPOSSyncMessage("Could not refresh orders from the database.", "error");
+    try {
+        const refreshed = await refreshOrdersFromBackend();
+        if (!refreshed) {
+            showPOSSyncMessage("Could not refresh orders from the database.", "error");
+        }
+    } catch (error) {
+        showPOSSyncMessage(
+            `Could not refresh orders from the database: ${error.message}`,
+            "error"
+        );
     }
 }
+
+function readStoredOrders() {
+    const storedOrders = readStoredData("foodHubOrders");
+    return Array.isArray(storedOrders) ? storedOrders : [];
+}
+
+function menuOrderMatches(order, orderId, databaseId) {
+    if (String(order?.id) === orderId) {
+        return true;
+    }
+
+    return databaseId != null && String(order?.databaseId) === String(databaseId);
+}
+
+// Deletes one order from the browser cache and every list that mirrors it.
+function removeOrderFromLocalState(orderId, databaseId) {
+    writeStoredData(
+        "foodHubOrders",
+        readStoredOrders().filter(order => !menuOrderMatches(order, orderId, databaseId))
+    );
+
+    const storedStatuses = readStoredData("foodHubOrderStatuses");
+    if (storedStatuses && typeof storedStatuses === "object" && orderId in storedStatuses) {
+        delete storedStatuses[orderId];
+        writeStoredData("foodHubOrderStatuses", storedStatuses);
+    }
+
+    const kitchenOrders = readStoredData("foodHubKitchenOrders");
+    if (Array.isArray(kitchenOrders)) {
+        writeStoredData(
+            "foodHubKitchenOrders",
+            kitchenOrders.filter(order => !menuOrderMatches(order, orderId, databaseId))
+        );
+    }
+
+    delete pendingKitchenOrders[orderId];
+}
+
+function removeOrderRowsFromView(orderId) {
+    Array.from(document.querySelectorAll("#ordersTableBody tr"))
+        .filter(row => String(row.dataset.orderId) === orderId)
+        .forEach(row => row.remove());
+
+    Array.from(document.querySelectorAll("#kitchen .kitchen-card"))
+        .filter(card => String(card.dataset.orderId) === orderId)
+        .forEach(card => card.remove());
+
+    updateKitchenCounts();
+}
+
+async function deleteRecentOrder(orderId) {
+    if (!orderId) return;
+
+    const normalizedId = String(orderId);
+    const order = readStoredOrders().find(item => String(item.id) === normalizedId);
+    const databaseId = order?.databaseId ?? null;
+
+    if (!confirm(`Delete order ${normalizedId}? Confirmed orders are kept for sales and inventory audit.`)) {
+        return;
+    }
+
+    if (!activeStaffSession) {
+        showPOSSyncMessage(
+            "A staff member must be clocked in before deleting orders.",
+            "error"
+        );
+        return;
+    }
+    if (databaseId == null || !window.posBackend?.deleteOrder) {
+        showPOSSyncMessage(
+            "This order is not saved in the shared database and cannot be deleted here.",
+            "error"
+        );
+        return;
+    }
+
+    try {
+        const authorized = await window.requestManagerAuthorization(
+            "order_void",
+            { action: "delete", order_id: Number(databaseId) }
+        );
+        if (!authorized) return;
+        await window.posBackend.deleteOrder(databaseId);
+        window.managerAuth?.clearAuthorization("order_void");
+    } catch (error) {
+        window.managerAuth?.clearAuthorization("order_void");
+        showPOSSyncMessage(`Could not delete ${normalizedId}: ${error.message}`, "error");
+        return;
+    }
+
+    removeOrderFromLocalState(normalizedId, databaseId);
+    removeOrderRowsFromView(normalizedId);
+    updateTotalOrders();
+    updateSalesReports();
+    updateDashboard();
+    showPOSSyncMessage(`${normalizedId} was deleted.`);
+}
+
+document.getElementById("dashboardRecentOrders")?.addEventListener("click", event => {
+    const voidButton = event.target.closest(".recent-order-void");
+    if (voidButton) {
+        const row = voidButton.closest("tr");
+        if (row?.orderData) openVoidOrderModal(row.orderData);
+        return;
+    }
+
+    const deleteButton = event.target.closest(".recent-order-delete");
+    if (!deleteButton) return;
+
+    const row = deleteButton.closest("tr");
+    void deleteRecentOrder(row?.dataset.orderId);
+});
 
 function removeOrderHistoryFromView() {
     document.getElementById("ordersTableBody")?.replaceChildren();
@@ -2471,7 +2843,67 @@ function removeOrderHistoryFromView() {
     updateKitchenCounts();
 }
 
+window.clearManagerWorkspaceData = function () {
+    backendOrders = [];
+    backendInventory = [];
+    reportOrders = [];
+    const cachedOrders = readStoredOrders();
+    const today = new Date().toDateString();
+    const operationalOrders = cachedOrders.filter(order =>
+        ["New", "Preparing", "Ready for Pickup", "Ready for Dispatch",
+            "Out for Delivery"].includes(order.status) ||
+        (order.createdAt && new Date(order.createdAt).toDateString() === today)
+    );
+    writeStoredData("foodHubOrders", operationalOrders);
+    const retainedOrderIds = new Set(operationalOrders.map(order => String(order.id)));
+    const orderStatuses = readStoredData("foodHubOrderStatuses");
+    if (orderStatuses && typeof orderStatuses === "object") {
+        Object.keys(orderStatuses).forEach(id => {
+            if (!retainedOrderIds.has(String(id))) delete orderStatuses[id];
+        });
+        writeStoredData("foodHubOrderStatuses", orderStatuses);
+    }
+    writeStoredData("foodHubKitchenOrders", []);
+    writeStoredData("foodHubInventory", []);
+    removeOrderHistoryFromView();
+    [
+        "salesReportBody",
+        "salesTransactionsBody",
+        "dashboardRecentOrders",
+        "inventoryTableBody",
+        "inventoryMovementsBody"
+    ].forEach(id => document.getElementById(id)?.replaceChildren());
+    [
+        "reportTotalSales",
+        "reportTotalOrders",
+        "reportAverageOrder",
+        "reportCancelledOrders",
+        "dashboardTodaySales",
+        "dashboardCompletedOrders",
+        "dashboardCompletionRate",
+        "dashboardLowStock",
+        "dashboardSalesChange",
+        "dashboardOrdersChange"
+    ].forEach(id => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = "—";
+    });
+    document.getElementById("dashboardTopProducts")?.replaceChildren();
+
+    const staff = getStaffData();
+    staff.forEach(member => {
+        if (member.demoLocal) return;
+        ["email", "contact", "contact_information", "valid_id_type", "valid_id_reference",
+            "face_verification_status", "face_verification_date",
+            "identity_provider_reference"]
+            .forEach(field => delete member[field]);
+    });
+    writeStoredData("foodHubStaff", staff);
+};
+
 function updateInventoryStats() {
+    if (document.body.dataset.interface !== "admin") return;
+
     const inventoryTableBody = document.getElementById("inventoryTableBody");
 
     if (!inventoryTableBody) {
@@ -2576,6 +3008,10 @@ async function restoreInventoryMovements() {
 
     try {
         const movements = await window.posBackend.getInventoryMovements();
+        if (
+            document.body.dataset.interface !== "admin" ||
+            !window.managerAuth?.hasAuthorization("admin_dashboard")
+        ) return;
         if (!Array.isArray(movements)) {
             throw new Error("The inventory movement response was invalid.");
         }
@@ -2760,7 +3196,6 @@ async function submitPrepBatch(event) {
     }
 
     const batchPayload = {
-        staff_id: Number(document.getElementById("prepBatchStaff").value),
         output_inventory_id: Number(output.value),
         output_quantity: document.getElementById("prepBatchOutputQuantity").value,
         output_unit: outputUnit,
@@ -2774,7 +3209,13 @@ async function submitPrepBatch(event) {
 
     submitButton.disabled = true;
     try {
+        const authorized = await window.requestManagerAuthorization(
+            "inventory_adjustment",
+            { action: "prep_batch" }
+        );
+        if (!authorized) return;
         const result = await window.posBackend.recordPrepBatch(batchPayload);
+        window.managerAuth?.clearAuthorization("inventory_adjustment");
         const inventoryRefreshed = await restoreInventory();
         if (!inventoryRefreshed) {
             showPOSSyncMessage(
@@ -2792,6 +3233,7 @@ async function submitPrepBatch(event) {
             `Prep batch ${result.prep_batch_id} recorded; stock balances have been updated.`
         );
     } catch (error) {
+        window.managerAuth?.clearAuthorization("inventory_adjustment");
         const shortages = error.data?.shortages;
         const shortageMessage = Array.isArray(shortages)
             ? shortages.map(item =>
@@ -2927,6 +3369,7 @@ async function saveInventoryItem() {
     if (saveButton) saveButton.disabled = true;
     try {
         const savedItem = await saveInventoryItemToBackend(inventoryItem);
+        if (!savedItem) return;
         const replacementRow = createInventoryRow(savedItem);
 
         if (editingInventoryRow) {
@@ -2950,11 +3393,24 @@ async function removeInventoryRow(button) {
     const row = button.closest("tr");
 
     if (row && confirm(`Remove ${row.cells[0].textContent.trim()} from inventory?`)) {
+        if (!row.dataset.databaseId) {
+            showPOSSyncMessage(
+                "This inventory item is not saved in the shared database, so it cannot be deleted here.",
+                "error"
+            );
+            return;
+        }
         try {
-            if (row.dataset.databaseId) {
-                await window.posBackend.deleteInventory(row.dataset.databaseId);
-            }
+            const inventoryId = Number(row.dataset.databaseId);
+            const authorized = await window.requestManagerAuthorization(
+                "inventory_adjustment",
+                { action: "delete", inventory_id: inventoryId }
+            );
+            if (!authorized) return;
+            await window.posBackend.deleteInventory(row.dataset.databaseId);
+            window.managerAuth?.clearAuthorization("inventory_adjustment");
         } catch (error) {
+            window.managerAuth?.clearAuthorization("inventory_adjustment");
             showPOSSyncMessage(`Could not remove inventory item: ${error.message}`, "error");
             return;
         }
@@ -2975,13 +3431,16 @@ async function removeAllInventoryItems() {
         return;
     }
 
-    const databaseIds = Array.from(
-        document.querySelectorAll("#inventoryTableBody tr.inventory-item-row[data-database-id]")
-    ).map(row => row.dataset.databaseId);
-
     try {
-        await Promise.all(databaseIds.map(id => window.posBackend.deleteInventory(id)));
+        const authorized = await window.requestManagerAuthorization(
+            "inventory_adjustment",
+            { action: "delete_all" }
+        );
+        if (!authorized) return;
+        await window.posBackend.deleteAllInventory();
+        window.managerAuth?.clearAuthorization("inventory_adjustment");
     } catch (error) {
+        window.managerAuth?.clearAuthorization("inventory_adjustment");
         showPOSSyncMessage(`Could not remove all inventory items: ${error.message}`, "error");
         return;
     }
@@ -3016,6 +3475,8 @@ function applyProductEditorDraft(card, isNew) {
     document.getElementById("productDescriptionInput").value = draft.description || "";
     document.getElementById("productRecipeInput").value = draft.recipeText || "";
     document.getElementById("productAvailableInput").checked = draft.available !== false;
+    document.getElementById("productDiscountEligibleInput").checked =
+        draft.discountEligible === true;
     editingProductImage = draft.image || "";
     editingProductImagePromise = Promise.resolve(editingProductImage);
     return true;
@@ -3037,6 +3498,7 @@ function persistProductEditorDraft() {
         description: document.getElementById("productDescriptionInput").value,
         recipeText: document.getElementById("productRecipeInput").value,
         available: document.getElementById("productAvailableInput").checked,
+        discountEligible: document.getElementById("productDiscountEligibleInput").checked,
         image: editingProductImage ||
             editingProductCard?.querySelector(".food-picture img")?.src ||
             ""
@@ -3105,6 +3567,8 @@ function openProductEditor(button) {
     document.getElementById("productDescriptionInput").value = card.querySelector(".food-info p")?.textContent || "";
     document.getElementById("productRecipeInput").value = formatProductRecipe(card.recipe || {});
     document.getElementById("productAvailableInput").checked = card.dataset.productAvailable !== "false";
+    document.getElementById("productDiscountEligibleInput").checked =
+        card.dataset.discountEligible === "true";
     document.getElementById("productImageInput").value = "";
     document.getElementById("productEditorTitle").textContent = "Edit Product";
     applyProductEditorDraft(card, false);
@@ -3133,6 +3597,7 @@ function openNewProductEditor() {
     document.getElementById("productDescriptionInput").value = "";
     document.getElementById("productRecipeInput").value = "";
     document.getElementById("productAvailableInput").checked = true;
+    document.getElementById("productDiscountEligibleInput").checked = false;
     document.getElementById("productImageInput").value = "";
     document.getElementById("productEditorTitle").textContent = "Add Product";
     applyProductEditorDraft(null, true);
@@ -3315,7 +3780,25 @@ async function saveProductChanges() {
         const image = await editingProductImagePromise;
         const description = document.getElementById("productDescriptionInput").value.trim();
         const available = document.getElementById("productAvailableInput").checked;
+        const discountEligible = document.getElementById(
+            "productDiscountEligibleInput"
+        ).checked;
+        const previousDiscountEligibility =
+            cardBeingEdited?.dataset.discountEligible === "true";
         let recipe;
+
+        if (discountEligible !== previousDiscountEligibility) {
+            const authorized = await window.requestManagerAuthorization(
+                "restricted_discount",
+                {
+                    action: "product_discount_eligibility",
+                    product_id: cardBeingEdited?.dataset.databaseId
+                        ? Number(cardBeingEdited.dataset.databaseId)
+                        : null
+                }
+            );
+            if (!authorized) return;
+        }
 
         if (!name || !Number.isFinite(price) || price < 0) {
             alert("Enter a product name and a valid price.");
@@ -3342,6 +3825,7 @@ async function saveProductChanges() {
             category,
             description,
             available,
+            discountEligible,
             image: image || cardBeingEdited?.querySelector(".food-picture img")?.src || "",
             recipe
         };
@@ -3361,7 +3845,8 @@ async function saveProductChanges() {
                 description,
                 available,
                 image,
-                recipe
+                recipe,
+                discountEligible
             );
             if (product.databaseId != null) {
                 productCard.dataset.databaseId = product.databaseId;
@@ -3379,7 +3864,15 @@ async function saveProductChanges() {
             }
 
             categoryGrid?.appendChild(productCard);
-            const posCard = createPosProductCard(name, price, category, description, available, image);
+            const posCard = createPosProductCard(
+                name,
+                price,
+                category,
+                description,
+                available,
+                image,
+                discountEligible
+            );
             if (product.databaseId != null) {
                 posCard.dataset.databaseId = product.databaseId;
             }
@@ -3389,6 +3882,7 @@ async function saveProductChanges() {
             cardBeingEdited.dataset.productName = name;
             cardBeingEdited.dataset.productCategory = category;
             cardBeingEdited.dataset.productAvailable = String(available);
+            cardBeingEdited.dataset.discountEligible = String(discountEligible);
             if (product.databaseId != null) {
                 cardBeingEdited.dataset.databaseId = product.databaseId;
             }
@@ -3434,7 +3928,13 @@ async function saveProductChanges() {
             saveButton.textContent = saveButtonLabel;
         }
         closeProductEditor();
-        void retryPendingProductSync(true);
+        const syncTask = retryPendingProductSync(true);
+        if (discountEligible !== previousDiscountEligibility) {
+            await syncTask;
+            window.managerAuth?.clearAuthorization("restricted_discount");
+        } else {
+            void syncTask;
+        }
     } finally {
         productSaveInProgress = false;
         if (saveButton) {
@@ -3444,12 +3944,13 @@ async function saveProductChanges() {
     }
 }
 
-function createProductCard(name, price, category, description, available, image, recipe = {}) {
+function createProductCard(name, price, category, description, available, image, recipe = {}, discountEligible = false) {
     const card = document.createElement("div");
     card.className = "food-card product-card";
     card.dataset.productName = name;
     card.dataset.productCategory = category;
     card.dataset.productAvailable = String(available);
+    card.dataset.discountEligible = String(discountEligible);
     card.recipe = recipe;
     card.innerHTML = `
         <div class="food-picture">${image ? `<img src="${image}" alt="${name}">` : "<i class=\"fa-solid fa-bowl-food\"></i>"}</div>
@@ -3469,10 +3970,11 @@ function createProductCard(name, price, category, description, available, image,
     return card;
 }
 
-function createPosProductCard(name, price, category, description, available, image) {
+function createPosProductCard(name, price, category, description, available, image, discountEligible = false) {
     const card = document.createElement("div");
     card.className = `food-card${available ? "" : " product-unavailable"}`;
     card.dataset.productCategory = category;
+    card.dataset.discountEligible = String(discountEligible);
     card.setAttribute("aria-disabled", String(!available));
     card.innerHTML = `
         <div class="food-picture">${image ? `<img src="${image}" alt="${name}">` : "<i class=\"fa-solid fa-bowl-food\"></i>"}</div>
@@ -3586,7 +4088,8 @@ function addItem(name, price) {
             name: name,
             price: price,
             quantity: 1,
-            databaseId: product?.databaseId || null
+            databaseId: product?.databaseId || null,
+            discountEligible: product?.discountEligible === true
         });
     }
 
@@ -3720,12 +4223,19 @@ function updateTotal() {
     });
 
     const deliveryFee = getDeliveryFee() || 0;
+    const discountPreview = calculateCheckoutDiscountPreview();
 
     document.getElementById("subtotal").textContent =
         `₱${subtotal.toFixed(2)}`;
+    document.getElementById("discountTotal").textContent =
+        `₱${discountPreview.discountAmount.toFixed(2)}`;
+    document.getElementById("vatRemovedTotal").textContent =
+        `₱${discountPreview.vatRemoved.toFixed(2)}`;
 
     document.getElementById("total").textContent =
-        `₱${(subtotal + deliveryFee).toFixed(2)}`;
+        `₱${discountPreview.total.toFixed(2)}`;
+
+    updateCheckoutDiscountSummary(discountPreview);
 }
 
 
@@ -3742,8 +4252,10 @@ function clearOrder() {
     if (confirmClear) {
 
         cart = [];
+        discountBeneficiaries = [];
 
         renderCart();
+        renderDiscountBeneficiaries();
 
     }
 }
@@ -3772,6 +4284,8 @@ function openPaymentModal() {
 
     modal.classList.remove("hidden");
     modal.setAttribute("aria-hidden", "false");
+    renderDiscountBeneficiaries();
+    updateTotal();
 }
 
 
@@ -3792,40 +4306,423 @@ function closePaymentModal() {
             "Confirm Order & Payment";
     }
     document.querySelector(".payment-options").hidden = false;
+    document.querySelector(".checkout-discount").hidden = false;
 }
+
+function escapeDiscountHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[character]);
+}
+
+function findCartProduct(item) {
+    return getProductData().find(product =>
+        item.databaseId != null &&
+        String(product.databaseId) === String(item.databaseId)
+    ) || getProductData().find(product =>
+        String(product.name || "").trim().toLowerCase() ===
+        String(item.name || "").trim().toLowerCase()
+    );
+}
+
+function calculateCheckoutDiscountPreview() {
+    const subtotalCents = cart.reduce(
+        (sum, item) => sum + Math.round(Number(item.price || 0) * 100) *
+            Number(item.quantity || 0),
+        0
+    );
+    const allocationsByProduct = new Map();
+    let qualifiedGrossCents = 0;
+    let vatExemptSalesCents = 0;
+    let vatRemovedCents = 0;
+    let seniorDiscountCents = 0;
+    let pwdDiscountCents = 0;
+
+    discountBeneficiaries.forEach(beneficiary => {
+        let beneficiaryGrossCents = 0;
+        Object.entries(beneficiary.allocations || {}).forEach(([productId, rawQuantity]) => {
+            const quantity = Number(rawQuantity || 0);
+            if (!Number.isInteger(quantity) || quantity <= 0) return;
+            const item = cart.find(cartItem =>
+                String(cartItem.databaseId) === String(productId)
+            );
+            if (!item) return;
+            const product = findCartProduct(item);
+            if (product?.discountEligible !== true) return;
+            const previousAllocation =
+                allocationsByProduct.get(String(productId)) || 0;
+            const eligibleQuantity = Math.min(
+                quantity,
+                Math.max(0, Number(item.quantity || 0) - previousAllocation)
+            );
+            if (!eligibleQuantity) return;
+            const grossCents =
+                Math.round(Number(item.price || 0) * 100) * eligibleQuantity;
+            beneficiaryGrossCents += grossCents;
+            allocationsByProduct.set(
+                String(productId),
+                previousAllocation + eligibleQuantity
+            );
+        });
+
+        if (!beneficiaryGrossCents) return;
+        const exemptSalesCents = Math.round(beneficiaryGrossCents * 100 / 112);
+        const discountCents = Math.round(exemptSalesCents * 0.2);
+        qualifiedGrossCents += beneficiaryGrossCents;
+        vatExemptSalesCents += exemptSalesCents;
+        vatRemovedCents += beneficiaryGrossCents - exemptSalesCents;
+        if (beneficiary.type === "SC") {
+            seniorDiscountCents += discountCents;
+        } else {
+            pwdDiscountCents += discountCents;
+        }
+    });
+
+    const deliveryFeeCents = Math.round((getDeliveryFee() || 0) * 100);
+    const vatAmountCents = Math.round(
+        Math.max(0, subtotalCents - qualifiedGrossCents) * 12 / 112
+    );
+    const discountCents = seniorDiscountCents + pwdDiscountCents;
+    const totalCents = subtotalCents - vatRemovedCents - discountCents +
+        deliveryFeeCents;
+
+    return {
+        subtotal: subtotalCents / 100,
+        discountAmount: discountCents / 100,
+        seniorDiscountAmount: seniorDiscountCents / 100,
+        pwdDiscountAmount: pwdDiscountCents / 100,
+        vatExemptSales: vatExemptSalesCents / 100,
+        vatRemoved: vatRemovedCents / 100,
+        vatAmount: vatAmountCents / 100,
+        deliveryFee: deliveryFeeCents / 100,
+        total: totalCents / 100,
+        allocationsByProduct
+    };
+}
+
+function updateCheckoutDiscountSummary(preview) {
+    const values = {
+        checkoutOriginalSubtotal: preview.subtotal,
+        checkoutVatExemptSales: preview.vatExemptSales,
+        checkoutVatRemoved: preview.vatRemoved,
+        checkoutVatAmount: preview.vatAmount,
+        checkoutSeniorDiscount: preview.seniorDiscountAmount,
+        checkoutPwdDiscount: preview.pwdDiscountAmount,
+        checkoutDeliveryFee: preview.deliveryFee,
+        checkoutFinalTotal: preview.total
+    };
+    Object.entries(values).forEach(([id, value]) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = `₱${Number(value || 0).toFixed(2)}`;
+    });
+}
+
+function getDiscountValidationMessage() {
+    if (!discountBeneficiaries.length) return "";
+    const seenReferences = new Set();
+    const allocatedByProduct = new Map();
+
+    for (const beneficiary of discountBeneficiaries) {
+        if (!beneficiary.name.trim()) {
+            return "Enter the name of each eligible cardholder.";
+        }
+        if (!beneficiary.idType.trim()) {
+            return "Enter the type of ID presented by each cardholder.";
+        }
+        const reference = beneficiary.idReference.trim().toUpperCase()
+            .replace(/[^A-Z0-9]/g, "");
+        if (reference.length < 4) {
+            return "Enter a valid ID/reference number for each cardholder.";
+        }
+        if (seenReferences.has(reference)) {
+            return "The same eligibility ID cannot be applied more than once to one order.";
+        }
+        seenReferences.add(reference);
+
+        let allocatedSomething = false;
+        for (const [productId, rawQuantity] of Object.entries(beneficiary.allocations)) {
+            const quantity = Number(rawQuantity || 0);
+            if (!quantity) continue;
+            if (!Number.isInteger(quantity) || quantity < 1) {
+                return "Enter whole item quantities for each cardholder.";
+            }
+            const item = cart.find(cartItem =>
+                String(cartItem.databaseId) === String(productId)
+            );
+            if (!item) {
+                return "Remove discount portions for items that are no longer in this order.";
+            }
+            const product = findCartProduct(item);
+            if (!product || product.discountEligible !== true) {
+                return `${item.name} is not configured as eligible for statutory discounts.`;
+            }
+            const allocated = (allocatedByProduct.get(String(productId)) || 0) +
+                quantity;
+            if (allocated > Number(item.quantity || 0)) {
+                return "Discounted quantities cannot exceed the quantities ordered.";
+            }
+            allocatedByProduct.set(String(productId), allocated);
+            allocatedSomething = true;
+        }
+        if (!allocatedSomething) {
+            return `Select the qualifying items consumed by ${beneficiary.name}.`;
+        }
+    }
+
+    return "";
+}
+
+function renderDiscountBeneficiaries() {
+    const container = document.getElementById("discountBeneficiaries");
+    if (!container) return;
+    if (!discountBeneficiaries.length) {
+        container.innerHTML =
+            '<p class="discount-empty-state">No statutory discount selected.</p>';
+        const message = document.getElementById("discountValidationMessage");
+        if (message) message.textContent = "";
+        return;
+    }
+
+    container.innerHTML = discountBeneficiaries.map((beneficiary, index) => {
+        const productRows = cart.map(item => {
+            const product = findCartProduct(item);
+            const productId = String(item.databaseId ?? "");
+            const allocatedByOthers = discountBeneficiaries.reduce(
+                (sum, other, otherIndex) => otherIndex === index
+                    ? sum
+                    : sum + Number(other.allocations?.[productId] || 0),
+                0
+            );
+            const remaining = Math.max(
+                0,
+                Number(item.quantity || 0) - allocatedByOthers
+            );
+            const eligible = Boolean(
+                product?.databaseId != null &&
+                product.discountEligible === true
+            );
+            const value = Number(beneficiary.allocations[productId] || 0);
+            return `
+                <label class="discount-allocation-row">
+                    <span>
+                        <strong>${escapeDiscountHtml(item.name)}</strong>
+                        <small>${eligible
+                            ? `${remaining} of ${item.quantity} available`
+                            : "Not configured as eligible"}</small>
+                    </span>
+                    <input type="number" min="0" max="${eligible ? remaining : 0}"
+                        step="1" value="${value}" inputmode="numeric"
+                        aria-label="Quantity of ${escapeDiscountHtml(item.name)} for cardholder ${index + 1}"
+                        data-discount-beneficiary="${index}"
+                        data-discount-product="${escapeDiscountHtml(productId)}"
+                        ${eligible && remaining > 0 ? "" : "disabled"}>
+                </label>
+            `;
+        }).join("");
+
+        return `
+            <section class="discount-beneficiary" aria-label="Eligible cardholder ${index + 1}">
+                <div class="discount-beneficiary-heading">
+                    <strong>Cardholder ${index + 1}</strong>
+                    <button class="text-button" type="button"
+                        data-remove-discount-beneficiary="${index}">Remove</button>
+                </div>
+                <label>Benefit type
+                    <select data-discount-beneficiary="${index}" data-discount-field="type">
+                        <option value="SC" ${beneficiary.type === "SC" ? "selected" : ""}>Senior Citizen (SC)</option>
+                        <option value="PWD" ${beneficiary.type === "PWD" ? "selected" : ""}>Person with Disability (PWD)</option>
+                    </select>
+                </label>
+                <label>Cardholder name
+                    <input type="text" maxlength="120" autocomplete="off"
+                        value="${escapeDiscountHtml(beneficiary.name)}"
+                        data-discount-beneficiary="${index}" data-discount-field="name">
+                </label>
+                <div class="discount-id-fields">
+                    <label>ID type
+                        <input type="text" maxlength="60" autocomplete="off"
+                            placeholder="SC/PWD ID or accepted government ID"
+                            value="${escapeDiscountHtml(beneficiary.idType)}"
+                            data-discount-beneficiary="${index}" data-discount-field="idType">
+                    </label>
+                    <label>ID/reference number
+                        <input type="text" maxlength="80" autocomplete="off" autocapitalize="characters"
+                            value="${escapeDiscountHtml(beneficiary.idReference)}"
+                            data-discount-beneficiary="${index}" data-discount-field="idReference">
+                    </label>
+                </div>
+                <div class="discount-allocation-list">
+                    <strong>Qualifying items consumed by this cardholder</strong>
+                    ${productRows || '<p class="discount-empty-state">Add items to the order first.</p>'}
+                </div>
+            </section>
+        `;
+    }).join("");
+
+    const message = document.getElementById("discountValidationMessage");
+    if (message) message.textContent = getDiscountValidationMessage();
+}
+
+function handleDiscountBeneficiaryInput(event) {
+    const target = event.target;
+    const beneficiaryIndex = Number(target.dataset.discountBeneficiary);
+    const beneficiary = discountBeneficiaries[beneficiaryIndex];
+    if (!beneficiary) return;
+
+    if (target.dataset.discountProduct != null) {
+        const productId = target.dataset.discountProduct;
+        beneficiary.allocations[productId] = target.value === ""
+            ? 0
+            : Number(target.value);
+    } else if (target.dataset.discountField) {
+        const field = target.dataset.discountField;
+        const stateField = {
+            type: "type",
+            name: "name",
+            idType: "idType",
+            idReference: "idReference"
+        }[field];
+        if (stateField) beneficiary[stateField] = target.value;
+    } else {
+        return;
+    }
+
+    const message = document.getElementById("discountValidationMessage");
+    if (message) message.textContent = getDiscountValidationMessage();
+    updateTotal();
+}
+
+document.getElementById("addDiscountBeneficiary")?.addEventListener(
+    "click",
+    () => {
+        discountBeneficiaries.push({
+            type: "SC",
+            name: "",
+            idType: "",
+            idReference: "",
+            allocations: {}
+        });
+        renderDiscountBeneficiaries();
+        updateTotal();
+    }
+);
+document.getElementById("discountBeneficiaries")?.addEventListener(
+    "input",
+    handleDiscountBeneficiaryInput
+);
+document.getElementById("discountBeneficiaries")?.addEventListener(
+    "change",
+    handleDiscountBeneficiaryInput
+);
+document.getElementById("discountBeneficiaries")?.addEventListener(
+    "click",
+    event => {
+        const button = event.target.closest("[data-remove-discount-beneficiary]");
+        if (!button) return;
+        discountBeneficiaries.splice(
+            Number(button.dataset.removeDiscountBeneficiary),
+            1
+        );
+        renderDiscountBeneficiaries();
+        updateTotal();
+    }
+);
 
 
 function generateReceiptHtml(order) {
-    const subtotal = order.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const itemSubtotal = order.items.reduce(
+        (sum, item) => sum + item.price * item.quantity,
+        0
+    );
+    const subtotal = Number(order.subtotalBeforeDiscount || itemSubtotal);
+    const cashierName = order.staffName || activeStaffSession?.staff_name || "Unknown";
+    const transactionId = order.databaseId || order.id;
+    const createdAt = order.createdAt ? new Date(order.createdAt) : new Date();
+    const amountTendered = Number(order.paidAmount || order.total || 0);
+    const change = Math.max(0, amountTendered - Number(order.total || 0));
+    const discountType = order.discountType || (order.discountDetails?.length ? (order.discountDetails[0].type === "SC" ? "Senior Citizen" : "PWD") : null);
     const itemRows = order.items.map(item => `
         <div class="receipt-row">
-            <span>${item.quantity}x ${item.name}</span>
+            <span>${item.quantity}x ${escapeDiscountHtml(item.name)}</span>
+            <span>₱${Number(item.price).toFixed(2)}</span>
             <strong>₱${(item.price * item.quantity).toFixed(2)}</strong>
+        </div>
+    `).join("");
+    const discountRows = (order.discountDetails || []).map(detail => `
+        <div class="receipt-row receipt-discount-beneficiary">
+            <span>${escapeDiscountHtml(
+                detail.type === "SC" ? "Senior Citizen" : "PWD"
+            )}: ${escapeDiscountHtml(detail.beneficiary_name)}
+                <small>${escapeDiscountHtml(detail.id_type)}</small>
+            </span>
+            <strong>-₱${Number(detail.discount_amount || 0).toFixed(2)}</strong>
         </div>
     `).join("");
 
     return `
         <div class="receipt-header">
             <h4>Edwin's Lomi House</h4>
-            <small>Restaurant POS</small>
+            <small>Restaurant POS Receipt</small>
         </div>
 
         <div class="receipt-meta">
-            <span>Order: ${order.id}</span>
-            <span>${order.type}</span>
-            ${order.deliveryChannel ? `<span>${order.deliveryChannel}</span>` : ""}
-            ${order.deliveryOrderNumber ? `<span>App Order #: ${order.deliveryOrderNumber}</span>` : ""}
-            <span>${order.table}</span>
-            <span>${new Date().toLocaleString()}</span>
+            <span>Transaction ID: ${escapeDiscountHtml(String(transactionId))}</span>
+            <span>Order #: ${escapeDiscountHtml(String(order.orderNumber || order.id))}</span>
+            <span>Date/Time: ${createdAt.toLocaleString()}</span>
+            <span>Cashier: ${escapeDiscountHtml(cashierName)}</span>
+            <span>Type: ${escapeDiscountHtml(order.type || "Dine-in")}</span>
+            ${order.table ? `<span>Table: ${escapeDiscountHtml(order.table)}</span>` : ""}
+            ${order.deliveryChannel ? `<span>Channel: ${escapeDiscountHtml(order.deliveryChannel)}</span>` : ""}
+            ${order.deliveryOrderNumber ? `<span>App Order #: ${escapeDiscountHtml(order.deliveryOrderNumber)}</span>` : ""}
+            ${order.reprinted ? `<span>REPRINTED RECEIPT</span>` : ""}
         </div>
 
         <div class="receipt-items">
+            <div class="receipt-row"><span>Item</span><span>Price</span><strong>Subtotal</strong></div>
             ${itemRows}
         </div>
 
         <div class="receipt-total">
-            <span>Payment</span>
-            <strong>${order.paymentMethod}</strong>
+            <span>Original subtotal</span>
+            <strong>₱${subtotal.toFixed(2)}</strong>
+        </div>
+        ${discountType ? `
+            <div class="receipt-total">
+                <span>Discount Type</span>
+                <strong>${escapeDiscountHtml(discountType === "SC" ? "Senior Citizen" : discountType === "PWD" ? "PWD" : discountType)}</strong>
+            </div>
+        ` : ""}
+        ${Number(order.vatExemptSales || 0) > 0 ? `
+            <div class="receipt-total">
+                <span>VAT-exempt eligible sales</span>
+                <strong>₱${Number(order.vatExemptSales).toFixed(2)}</strong>
+            </div>
+            <div class="receipt-total">
+                <span>VAT removed</span>
+                <strong>-₱${Number(order.vatRemoved || 0).toFixed(2)}</strong>
+            </div>
+        ` : ""}
+        ${discountRows}
+        ${Number(order.discountAmount || 0) > 0 ? `
+            <div class="receipt-total">
+                <span>Discount Amount</span>
+                <strong>-₱${Number(order.discountAmount).toFixed(2)}</strong>
+            </div>
+        ` : ""}
+        ${Number(order.vatAmount || 0) > 0 ? `
+            <div class="receipt-total">
+                <span>VAT included on other items</span>
+                <strong>₱${Number(order.vatAmount).toFixed(2)}</strong>
+            </div>
+        ` : ""}
+
+        <div class="receipt-total">
+            <span>Payment Method</span>
+            <strong>${escapeDiscountHtml(order.paymentMethod || "—")}</strong>
         </div>
 
         ${order.deliveryFee != null ? `
@@ -3835,8 +4732,17 @@ function generateReceiptHtml(order) {
             </div>
         ` : ""}
 
+        <div class="receipt-total">
+            <span>Amount Tendered</span>
+            <strong>₱${amountTendered.toFixed(2)}</strong>
+        </div>
+        <div class="receipt-total">
+            <span>Change</span>
+            <strong>₱${change.toFixed(2)}</strong>
+        </div>
+
         <div class="receipt-total grand-total">
-            <span>Total</span>
+            <span>Final Amount Payable</span>
             <strong>₱${Number(order.total || subtotal).toFixed(2)}</strong>
         </div>
     `;
@@ -3897,8 +4803,17 @@ function printReceipt() {
     printWindow.print();
 }
 
-function getIdempotencyKey(storageKey, payload) {
-    const fingerprint = JSON.stringify(payload);
+async function getIdempotencyKey(storageKey, payload) {
+    if (!window.crypto?.subtle || !window.TextEncoder) {
+        throw new Error(
+            "A secure browser connection is required to process an order safely."
+        );
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+    const fingerprint = Array.from(new Uint8Array(digest))
+        .map(byte => byte.toString(16).padStart(2, "0"))
+        .join("");
     const stored = readStoredData(storageKey);
     if (stored?.fingerprint === fingerprint && stored.key) {
         return stored.key;
@@ -3910,7 +4825,12 @@ function getIdempotencyKey(storageKey, payload) {
     } else {
         key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     }
-    writeStoredData(storageKey, { key, fingerprint });
+    const saved = writeStoredData(storageKey, { key, fingerprint });
+    if (!saved && payload.discount_beneficiaries?.length) {
+        throw new Error(
+            "Secure retry information could not be saved. Check browser storage and try again."
+        );
+    }
     return key;
 }
 
@@ -3923,11 +4843,19 @@ async function confirmPayment() {
 
     if (orderConfirmationInProgress) return;
 
-    const staffId = document.getElementById("confirmingStaff")?.value;
-    if (!staffId) {
-        alert("Select the staff member completing this order.");
-        document.getElementById("confirmingStaff")?.focus();
+    if (!activeStaffSession) {
+        alert("Clock in with Manager approval before confirming an order.");
         return;
+    }
+
+    if (!editingOrder) {
+        const discountValidation = getDiscountValidationMessage();
+        if (discountValidation) {
+            const message = document.getElementById("discountValidationMessage");
+            if (message) message.textContent = discountValidation;
+            document.querySelector("#discountBeneficiaries input")?.focus();
+            return;
+        }
     }
 
     if (
@@ -3938,6 +4866,7 @@ async function confirmPayment() {
         return;
     }
 
+    const discountPreview = calculateCheckoutDiscountPreview();
     const order = {
         id: editingOrder?.id || `#${nextOrderNumber}`,
         databaseId: editingOrder?.databaseId || null,
@@ -3947,8 +4876,10 @@ async function confirmPayment() {
             document.querySelector(".table-select select")?.value || "—",
         items: cart.map(item => ({ ...item })),
         deliveryFee: editingOrder ? editingOrder.deliveryFee : getDeliveryFee(),
-        total: cart.reduce((sum, item) => sum + item.price * item.quantity, 0) +
-            (editingOrder?.deliveryFee || getDeliveryFee() || 0),
+        total: editingOrder
+            ? cart.reduce((sum, item) => sum + item.price * item.quantity, 0) +
+                (editingOrder.deliveryFee || 0)
+            : discountPreview.total,
         status: "New",
         paymentMethod: editingOrder?.paymentMethod || selectedPaymentMethod,
         deliveryChannel: editingOrder
@@ -3971,13 +4902,26 @@ async function confirmPayment() {
         payment_method: order.paymentMethod,
         delivery_channel: order.deliveryChannel,
         delivery_order_number: order.deliveryOrderNumber,
-        staff_id: Number(staffId),
         items: order.items.map(item => ({
             product_id: item.databaseId ? Number(item.databaseId) : null,
             product_name: item.name,
             price: Number(item.price),
             quantity: Number(item.quantity)
-        }))
+        })),
+        discount_beneficiaries: editingOrder
+            ? []
+            : discountBeneficiaries.map(beneficiary => ({
+                type: beneficiary.type,
+                name: beneficiary.name.trim(),
+                id_type: beneficiary.idType.trim(),
+                id_reference: beneficiary.idReference.trim(),
+                allocations: Object.entries(beneficiary.allocations)
+                    .filter(([, quantity]) => Number(quantity) > 0)
+                    .map(([productId, quantity]) => ({
+                        product_id: Number(productId),
+                        quantity: Number(quantity)
+                    }))
+            }))
     };
     const confirmButton = document.getElementById("confirmPaymentBtn");
     orderConfirmationInProgress = true;
@@ -3993,13 +4937,12 @@ async function confirmPayment() {
             ? await window.posBackend.replaceOrderItems(
                 editingOrder.databaseId,
                 {
-                    items: payload.items,
-                    staff_id: Number(staffId)
+                    items: payload.items
                 }
             )
             : await window.posBackend.confirmOrder({
                 ...payload,
-                confirmation_key: getIdempotencyKey(
+                confirmation_key: await getIdempotencyKey(
                     "foodHubPendingOrderConfirmation",
                     payload
                 )
@@ -4017,13 +4960,26 @@ async function confirmPayment() {
             order.id = `#${result.order_number}`;
         }
         order.total = Number(result.total);
+        order.subtotalBeforeDiscount = Number(
+            result.subtotal_before_discount || 0
+        );
+        order.discountType = result.discount_type || null;
+        order.discountAmount = Number(result.discount_amount || 0);
+        order.seniorDiscountAmount = Number(
+            result.senior_discount_amount || 0
+        );
+        order.pwdDiscountAmount = Number(result.pwd_discount_amount || 0);
+        order.vatExemptSales = Number(result.vat_exempt_sales || 0);
+        order.vatRemoved = Number(result.vat_removed || 0);
+        order.vatAmount = Number(result.vat_amount || 0);
+        order.discountDetails = Array.isArray(result.discount_details)
+            ? result.discount_details
+            : [];
         order.status = result.status || "New";
-        order.staffId = Number(staffId);
+        order.staffId = Number(activeStaffSession.staff_id);
         order.inventoryDeducted = result.inventory_deducted === true;
         order.inventoryRestored = result.inventory_restored === true;
-        order.staffName = getStaffData().find(member =>
-            String(member.databaseId) === String(staffId)
-        )?.name || "Staff";
+        order.staffName = activeStaffSession.staff_name;
 
         if (editingOrder) {
             Object.assign(editingOrder, order);
@@ -4050,15 +5006,21 @@ async function confirmPayment() {
                 });
             }
         }
-        const inventoryRefreshed = await restoreInventory();
-        if (!inventoryRefreshed) {
-            showPOSSyncMessage(
-                editingOrder
-                    ? "The order was edited, but the inventory display could not refresh. The database stock was updated; reload the inventory view."
-                    : "The order was confirmed, but inventory could not refresh. The database stock was updated; reload the inventory view.",
-                "error"
-            );
+        if (document.body.dataset.interface === "admin") {
+            const inventoryRefreshed = await restoreInventory();
+            if (!inventoryRefreshed) {
+                showPOSSyncMessage(
+                    "The order was saved, but the Admin inventory view could not refresh.",
+                    "error"
+                );
+            }
+        } else if (result.inventory_deducted === true) {
+            restaurantSyncChannel?.postMessage({ type: "inventory-updated" });
         }
+        if (!editingOrder) {
+            restaurantSyncChannel?.postMessage({ type: "order-confirmed" });
+        }
+        await updateSalesReports();
         closePaymentModal();
         resetCurrentOrder();
         if (!editingOrder) {
@@ -4087,7 +5049,9 @@ async function confirmPayment() {
 
 function resetCurrentOrder() {
     cart = [];
+    discountBeneficiaries = [];
     renderCart();
+    renderDiscountBeneficiaries();
     updateCurrentOrderNumber();
 
     const deliveryOrderNumber = document.getElementById("deliveryOrderNumber");
@@ -4175,6 +5139,20 @@ function addKitchenOrder(order, persist = true) {
 }
 
 
+const FINAL_ORDER_STATUSES = new Set([
+    "VOIDED",
+    "Cancelled",
+    "Rejected",
+    "Refunded",
+    "Completed",
+    "Delivered"
+]);
+
+function orderCanBeVoided(order) {
+    return order?.databaseId != null &&
+        !FINAL_ORDER_STATUSES.has(String(order.status || ""));
+}
+
 function addOrderToOrders(order, persist = true) {
 
     const ordersTableBody = document.getElementById("ordersTableBody");
@@ -4196,10 +5174,17 @@ function addOrderToOrders(order, persist = true) {
         <td>₱${order.total.toFixed(2)}</td>
         <td><span class="status ${(order.status || "Preparing").toLowerCase().replaceAll(" ", "-")}">${order.status || "Preparing"}</span></td>
         <td>
-            <button class="small-btn orders-view-btn" type="button">View</button>
-            <select class="order-status-select" aria-label="Update status for ${order.id}"></select>
+            <div class="orders-row-actions">
+                <button class="small-btn orders-view-btn" type="button">View</button>
+                <button class="small-btn void-order-btn" type="button" ${orderCanBeVoided(order) ? "" : "hidden"}>Void Order</button>
+                <select class="order-status-select" aria-label="Update status for ${order.id}"></select>
+            </div>
         </td>
     `;
+    const statusElement = row.querySelector(".status");
+    if (statusElement && order.voidReason) {
+        statusElement.title = `Void reason: ${order.voidReason}`;
+    }
 
     const statusSelect = row.querySelector(".order-status-select");
     const statuses = [
@@ -4209,9 +5194,7 @@ function addOrderToOrders(order, persist = true) {
         "Ready for Dispatch",
         "Out for Delivery",
         "Completed",
-        "Delivered",
-        "Cancelled",
-        "Rejected"
+        "Delivered"
     ];
     if (order.status && !statuses.includes(order.status)) {
         statuses.push(order.status);
@@ -4221,8 +5204,10 @@ function addOrderToOrders(order, persist = true) {
         option.value = status;
         option.textContent = status;
         option.selected = status === order.status;
+        option.disabled = FINAL_ORDER_STATUSES.has(status);
         statusSelect.appendChild(option);
     });
+    statusSelect.disabled = FINAL_ORDER_STATUSES.has(String(order.status || ""));
 
     ordersTableBody.prepend(row);
     if (persist) {
@@ -4255,8 +5240,22 @@ function openOrderView(row) {
         table: order?.table || cells[2]?.textContent.trim() || "—",
         products: productSummary,
         total: order ? `₱${order.total.toFixed(2)}` : cells[4]?.textContent.trim() || "—",
+        discounts: order
+            ? [
+                order.seniorDiscountAmount > 0
+                    ? `SC ₱${Number(order.seniorDiscountAmount).toFixed(2)}`
+                    : "",
+                order.pwdDiscountAmount > 0
+                    ? `PWD ₱${Number(order.pwdDiscountAmount).toFixed(2)}`
+                    : ""
+            ].filter(Boolean).join(" / ") || order.discountType || "—"
+            : "—",
+        vatExempt: order?.vatExemptSales > 0
+            ? `₱${Number(order.vatExemptSales).toFixed(2)}`
+            : "—",
         payment: order?.paymentMethod || "—",
-        status: cells[5]?.textContent.trim() || "—"
+        status: cells[5]?.textContent.trim() || "—",
+        voidReason: order?.voidReason || null
     };
 
     document.getElementById("orderViewContent").innerHTML = `
@@ -4264,9 +5263,12 @@ function openOrderView(row) {
         <div class="order-view-row"><span>Type</span><strong>${details.type}</strong></div>
         <div class="order-view-row"><span>Table / Delivery</span><strong>${details.table}</strong></div>
         <div class="order-view-row"><span>Products</span><strong>${details.products}</strong></div>
+        <div class="order-view-row"><span>SC/PWD discount</span><strong>${escapeDiscountHtml(details.discounts)}</strong></div>
+        <div class="order-view-row"><span>VAT-exempt sales</span><strong>${escapeDiscountHtml(details.vatExempt)}</strong></div>
         <div class="order-view-row"><span>Total</span><strong>${details.total}</strong></div>
         <div class="order-view-row"><span>Payment</span><strong>${details.payment}</strong></div>
         <div class="order-view-row"><span>Status</span><strong>${details.status}</strong></div>
+        ${details.voidReason ? `<div class="order-view-row"><span>Void reason</span><strong>${escapeDiscountHtml(details.voidReason)}</strong></div>` : ""}
     `;
 
     const editButton = document.getElementById("editOrderButton");
@@ -4274,9 +5276,12 @@ function openOrderView(row) {
         editButton.hidden = !(
             order?.databaseId != null &&
             order.inventoryDeducted &&
-            order.status === "New"
+            order.status === "New" &&
+            !isDiscountedSale(order)
         );
     }
+    const voidButton = document.getElementById("voidOrderFromDetailsBtn");
+    if (voidButton) voidButton.hidden = !orderCanBeVoided(order);
 
     const modal = document.getElementById("orderViewModal");
     modal.classList.remove("hidden");
@@ -4290,6 +5295,10 @@ function editOrderInPos() {
         !order.inventoryDeducted ||
         order.status !== "New"
     ) {
+        return;
+    }
+    if (Number(order.discountAmount || 0) > 0) {
+        alert("A discounted transaction cannot be edited after confirmation. Void it with Manager approval and create a corrected order.");
         return;
     }
     if (cart.length) {
@@ -4313,12 +5322,9 @@ function editOrderInPos() {
         );
     });
 
-    const staffSelect = document.getElementById("confirmingStaff");
-    if (staffSelect && order.staffId != null) {
-        staffSelect.value = String(order.staffId);
-    }
     document.getElementById("confirmPaymentBtn").textContent = "Save Order Changes";
     document.querySelector(".payment-options").hidden = true;
+    document.querySelector(".checkout-discount").hidden = true;
     closeOrderView();
     showPage("pos");
     const modal = document.getElementById("paymentModal");
@@ -4334,6 +5340,153 @@ function closeOrderView() {
         modal.setAttribute("aria-hidden", "true");
     }
 }
+
+let orderBeingVoided = null;
+
+function openVoidOrderModal(order) {
+    if (!orderCanBeVoided(order)) return;
+    orderBeingVoided = order;
+    document.getElementById("voidOrderSummary").textContent =
+        `${order.id} — original amount ₱${Number(order.total || 0).toFixed(2)}.`;
+    document.getElementById("voidOrderReason").value = "";
+    document.getElementById("voidOrderError").hidden = true;
+    const modal = document.getElementById("voidOrderModal");
+    modal.classList.remove("hidden");
+    modal.setAttribute("aria-hidden", "false");
+    document.getElementById("voidOrderReason").focus();
+}
+
+function closeVoidOrderModal() {
+    const modal = document.getElementById("voidOrderModal");
+    modal.classList.add("hidden");
+    modal.setAttribute("aria-hidden", "true");
+    orderBeingVoided = null;
+}
+
+function updateOrderAfterVoid(order, reason, result) {
+    order.status = "VOIDED";
+    order.voidReason = reason;
+    order.voidedAt = result.voided_at || new Date().toISOString();
+    order.voidedByStaffName = result.requesting_staff_name || activeStaffSession?.staff_name || null;
+    order.inventoryRestored = Boolean(result.inventory_restored);
+    persistOrder(order, false);
+
+    const statusMap = readStoredData("foodHubOrderStatuses") || {};
+    statusMap[order.id] = "VOIDED";
+    writeStoredData("foodHubOrderStatuses", statusMap);
+
+    const kitchenOrders = readStoredData("foodHubKitchenOrders");
+    if (Array.isArray(kitchenOrders)) {
+        writeStoredData(
+            "foodHubKitchenOrders",
+            kitchenOrders.filter(item =>
+                String(item.id) !== String(order.id) &&
+                String(item.databaseId) !== String(order.databaseId)
+            )
+        );
+    }
+    delete pendingKitchenOrders[order.id];
+
+    const row = Array.from(document.querySelectorAll("#ordersTableBody tr"))
+        .find(item => String(item.dataset.orderId) === String(order.id));
+    if (row) {
+        row.orderData = order;
+        const status = row.querySelector(".status");
+        if (status) {
+            status.textContent = "VOIDED";
+            status.className = "status voided";
+            status.title = `Void reason: ${reason}`;
+        }
+        row.querySelector(".order-status-select").disabled = true;
+        row.querySelector(".void-order-btn").hidden = true;
+    }
+    document.querySelectorAll("#kitchen .kitchen-card")
+        .forEach(card => {
+            if (String(card.dataset.orderId) === String(order.id)) card.remove();
+        });
+    updateKitchenCounts();
+    updateTotalOrders();
+    updateSalesReports();
+    updateDashboard();
+}
+
+async function submitVoidOrder(event) {
+    event.preventDefault();
+    const order = orderBeingVoided;
+    const reason = document.getElementById("voidOrderReason").value.trim();
+    const errorElement = document.getElementById("voidOrderError");
+    const submitButton = document.getElementById("continueVoidOrderBtn");
+    const showError = message => {
+        errorElement.textContent = message;
+        errorElement.hidden = false;
+    };
+
+    if (!orderCanBeVoided(order)) {
+        showError("This order is no longer eligible to be voided.");
+        return;
+    }
+    if (!activeStaffSession) {
+        showError("A staff member must be clocked in before voiding an order.");
+        return;
+    }
+    if (reason.length < 3 || reason.length > 500) {
+        showError("Enter a reason between 3 and 500 characters.");
+        return;
+    }
+
+    submitButton.disabled = true;
+    submitButton.textContent = "Verifying...";
+    errorElement.hidden = true;
+    try {
+        const authorized = await window.requestManagerAuthorization(
+            "order_void",
+            {
+                action: "void",
+                order_id: Number(order.databaseId),
+                reason
+            }
+        );
+        if (!authorized) return;
+
+        const result = await window.posBackend.voidOrder(
+            order.databaseId,
+            reason
+        );
+        updateOrderAfterVoid(order, reason, result);
+        closeVoidOrderModal();
+
+        try {
+            if (!await refreshOrdersFromBackend()) {
+                showPOSSyncMessage(
+                    "Order was voided, but the latest order list could not be refreshed.",
+                    "error"
+                );
+                return;
+            }
+        } catch (refreshError) {
+            showPOSSyncMessage(
+                `Order was voided, but the latest order list could not be refreshed: ${refreshError.message}`,
+                "error"
+            );
+            return;
+        }
+        const inventoryMessage = result.inventory_restored
+            ? "Inventory was restored."
+            : "No inventory had been deducted.";
+        showPOSSyncMessage(`${order.id} was voided. ${inventoryMessage}`);
+    } catch (error) {
+        showError(error.message);
+    } finally {
+        window.managerAuth?.clearAuthorization("order_void");
+        submitButton.disabled = false;
+        submitButton.textContent = "Continue to Manager PIN";
+    }
+}
+
+document.getElementById("voidOrderForm")?.addEventListener(
+    "submit",
+    submitVoidOrder
+);
 
 
 /* ================= ORDER TYPE BUTTONS ================= */
@@ -4645,6 +5798,7 @@ orderSearch?.addEventListener("input", filterOrders);
 document.addEventListener("click", function(event) {
     const viewButton = event.target.closest(".orders-view-btn");
     const editButton = event.target.closest("#editOrderButton");
+    const voidButton = event.target.closest(".void-order-btn");
 
     if (viewButton) {
         const row = viewButton.closest("tr");
@@ -4656,6 +5810,17 @@ document.addEventListener("click", function(event) {
 
     if (editButton) {
         editOrderInPos();
+    }
+
+    if (voidButton) {
+        const row = voidButton.closest("tr");
+        const order = row?.orderData || orderBeingViewed;
+        if (order) openVoidOrderModal(order);
+    }
+
+    if (event.target.closest("[data-close-void-order]") ||
+        event.target.id === "voidOrderModal") {
+        closeVoidOrderModal();
     }
 
     if (event.target.id === "orderViewModal") {
@@ -4757,7 +5922,7 @@ async function refreshOrdersFromBackend() {
     restoreKitchenOrders();
     restoreOrderStatuses();
     updateTotalOrders();
-    updateSalesReports();
+    await updateSalesReports();
     updateKitchenCounts();
     updateDashboard();
     return true;
@@ -4772,7 +5937,9 @@ window.refreshPOSFromBackend = async function () {
     restoreRestaurantLogo();
 
     await restoreProducts();
-    await restoreInventory();
+    if (document.body.dataset.interface === "admin") {
+        await restoreInventory();
+    }
     restoreSettings();
     settingsCheckboxes.forEach(syncCheckboxVisualState);
     syncOrderSettingStates();
@@ -4789,12 +5956,53 @@ window.refreshPOSFromBackend = async function () {
     }, 1028);
     nextOrderNumber = Math.max(nextOrderNumber, highestOrderNumber + 1);
     saveNextOrderNumber();
-    updateInventoryStats();
+    if (document.body.dataset.interface === "admin") {
+        updateInventoryStats();
+    }
     updateCurrentOrderNumber();
 };
 
 let backendRefreshInterval = null;
 let backendRefreshInProgress = false;
+
+const restaurantSyncChannel = typeof BroadcastChannel === "function"
+    ? new BroadcastChannel("edwins-lomi-house-sync")
+    : null;
+
+restaurantSyncChannel?.addEventListener("message", event => {
+    if (
+        event.data?.type === "order-confirmed" &&
+        document.body.dataset.interface === "kitchen"
+    ) {
+        void refreshOrdersFromBackend().catch(error => {
+            showPOSSyncMessage(
+                `Could not refresh kitchen orders: ${error.message}`,
+                "error"
+            );
+        });
+        return;
+    }
+
+    if (
+        event.data?.type === "inventory-updated" &&
+        document.body.dataset.interface === "admin" &&
+        document.getElementById("inventoryEditorModal").classList.contains("hidden")
+    ) {
+        void restoreInventory().then(refreshed => {
+            if (!refreshed) {
+                showPOSSyncMessage(
+                    "Inventory changed, but the Admin inventory view could not refresh.",
+                    "error"
+                );
+            }
+        }).catch(error => {
+            showPOSSyncMessage(
+                `Inventory changed, but the Admin inventory view could not refresh: ${error.message}`,
+                "error"
+            );
+        });
+    }
+});
 
 window.startBackendRefresh = function () {
     if (backendRefreshInterval) {
@@ -4805,6 +6013,7 @@ window.startBackendRefresh = function () {
         if (
             document.hidden ||
             !document.body.classList.contains("is-authenticated") ||
+            document.body.classList.contains("home-active") ||
             backendRefreshInProgress
         ) {
             return;
@@ -4823,17 +6032,14 @@ window.startBackendRefresh = function () {
                 );
             }
 
-            if (document.getElementById("inventoryEditorModal").classList.contains("hidden")) {
+            if (
+                document.body.dataset.interface === "admin" &&
+                document.getElementById("inventoryEditorModal").classList.contains("hidden")
+            ) {
                 await restoreInventory();
                 filterInventoryRows(inventorySearch?.value || "");
             }
 
-            if (
-                document.body.dataset.interface === "admin" &&
-                movementAdminPin
-            ) {
-                await restoreStaffMovementAdmin();
-            }
         } catch (error) {
             console.error("Restaurant data refresh failed:", error);
             showPOSSyncMessage(`Could not refresh restaurant data: ${error.message}`, "error");
@@ -4849,6 +6055,8 @@ updateVisibleAccount();
 removeOrderHistoryFromView();
 updateInventoryStats();
 updateTotalOrders();
-updateSalesReports();
+if (document.body.dataset.interface === "admin") {
+    updateSalesReports();
+}
 updateKitchenCounts();
 updateDashboard();

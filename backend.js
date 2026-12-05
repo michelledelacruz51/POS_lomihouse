@@ -44,13 +44,12 @@
             return false;
         }
 
-        const previousOwner = localStorage.getItem(ownerKey);
-        if (previousOwner && previousOwner !== ownerId) {
-            throw new Error(
-                "This browser has restaurant data for a different database owner. Local data was kept; restore the previous database owner before continuing."
-            );
-        }
-
+        // Remember which database owner this browser last synced with, but
+        // never block other browsers or devices. The server always returns
+        // the one configured owner from its environment, and every query is
+        // already scoped by user_id server-side, so a mismatch here would
+        // only mean the owner changed on the server. In that case the cached
+        // data is simply refreshed from the new owner.
         localStorage.setItem(ownerKey, ownerId);
         return isCurrent();
     }
@@ -81,6 +80,9 @@
     const deleteInventory = inventoryId => request(`/inventory/${inventoryId}`, {
         method: "DELETE"
     });
+    const deleteAllInventory = () => request("/inventory", {
+        method: "DELETE"
+    });
     const deductOrderInventory = orderId => request(`/orders/${orderId}/deduct-inventory`, {
         method: "POST"
     });
@@ -97,9 +99,16 @@
     const deleteOrders = () => request("/orders", {
         method: "DELETE"
     });
+    const deleteOrder = orderId => request(`/orders/${orderId}`, {
+        method: "DELETE"
+    });
     const updateOrder = (orderId, order) => request(`/orders/${orderId}`, {
         method: "PUT",
         body: JSON.stringify(order)
+    });
+    const voidOrder = (orderId, reason) => request(`/orders/${orderId}/void`, {
+        method: "POST",
+        body: JSON.stringify({ reason })
     });
     const getOrderItems = orderId => request(`/orders/${orderId}/items`);
     const addOrderItem = (orderId, item) => request(`/orders/${orderId}/items`, {
@@ -135,6 +144,16 @@
     });
 
     const getStaff = () => request("/staff");
+    const getStaffSession = () => request("/staff/session");
+    const clockInStaff = staffId => request("/staff/clock-in", {
+        method: "POST",
+        body: JSON.stringify({ staff_id: staffId })
+    });
+    const clockOutStaff = () => request("/staff/clock-out", {
+        method: "POST",
+        body: JSON.stringify({})
+    });
+    const getAdminStaff = () => request("/admin/staff");
     const createStaff = staff => request("/staff", {
         method: "POST",
         body: JSON.stringify(staff)
@@ -146,35 +165,32 @@
     const deleteStaff = staffId => request(`/staff/${staffId}`, {
         method: "DELETE"
     });
-    const requestStaffMovement = movement => request("/staff/movements", {
-        method: "POST",
-        body: JSON.stringify(movement)
-    });
-    const getStaffMovementStatus = statusToken => request(
-        "/staff/movements/status",
-        {
-            headers: { "X-Request-Token": statusToken }
-        }
-    );
-    const getStaffMovements = adminPin => request("/staff/movements", {
-        headers: { "X-Admin-Pin": adminPin }
-    });
-    const setStaffMovementPin = (staffId, pin, adminPin) => request(
-        `/staff/${staffId}/movement-pin`,
+    const getAdminOrders = () => request("/admin/orders");
+    const getAdminOrderAudit = orderId => request(`/admin/orders/${orderId}/audit`);
+    const getManagerConfig = () => request("/manager/config");
+    const verifyManager = (operation, pin, captchaToken = "", context = {}) => request(
+        "/manager/verify",
         {
             method: "POST",
-            headers: { "X-Admin-Pin": adminPin },
-            body: JSON.stringify({ pin })
+            body: JSON.stringify({
+                operation,
+                pin,
+                captcha_token: captchaToken,
+                context
+            })
         }
     );
-    const reviewStaffMovement = (movementId, decision, adminPin) => request(
-        `/staff/movements/${movementId}`,
-        {
-            method: "PUT",
-            headers: { "X-Admin-Pin": adminPin },
-            body: JSON.stringify(decision)
-        }
-    );
+    const revokeManager = operation => request("/manager/revoke", {
+        method: "POST",
+        body: JSON.stringify({ operation })
+    });
+    const changeManagerPin = (newPin, confirmPin) => request("/manager/pin", {
+        method: "PUT",
+        body: JSON.stringify({
+            new_pin: newPin,
+            confirm_pin: confirmPin
+        })
+    });
 
     window.posBackend = {
         load,
@@ -188,12 +204,21 @@
         createInventory,
         updateInventory,
         deleteInventory,
+        deleteAllInventory,
         deductOrderInventory,
         getOrders,
+        getAdminOrders,
+        getAdminOrderAudit,
+        getManagerConfig,
+        verifyManager,
+        revokeManager,
+        changeManagerPin,
         confirmOrder,
         createOrder,
         deleteOrders,
+        deleteOrder,
         updateOrder,
+        voidOrder,
         getOrderItems,
         addOrderItem,
         deleteOrderItems,
@@ -205,13 +230,12 @@
         createKitchenOrder,
         updateKitchenOrder,
         getStaff,
+        getStaffSession,
+        clockInStaff,
+        clockOutStaff,
+        getAdminStaff,
         createStaff,
         updateStaff,
         deleteStaff,
-        requestStaffMovement,
-        getStaffMovementStatus,
-        getStaffMovements,
-        setStaffMovementPin,
-        reviewStaffMovement
     };
 })();

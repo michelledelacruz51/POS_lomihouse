@@ -15,6 +15,7 @@
           href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="manager-auth.css">
 </head>
 
 <body>
@@ -40,6 +41,13 @@
                 <span>Restaurant POS</span>
             </div>
         </div>
+
+        <nav class="home-nav" aria-label="Workspace navigation">
+            <button class="nav-item" type="button" data-interface-page="home" aria-label="Home" onclick="showHomePage()">
+                <i class="fa-solid fa-house"></i>
+                <span>Home</span>
+            </button>
+        </nav>
 
         <div class="menu-title" data-nav-role="staff">STAFF</div>
         <nav data-nav-role="staff">
@@ -90,28 +98,79 @@
             </button>
         </nav>
 
-        <div class="sidebar-bottom">
-
-            <label class="role-switcher" for="interfaceRoleSelect">
-                <div class="avatar">JD</div>
-                <div>
-                    <strong>Edwin's Lomi House</strong>
-                    <small>Switch workspace</small>
-                </div>
-                <select id="interfaceRoleSelect" aria-label="Switch interface" disabled>
-                    <option value="staff">Staff</option>
-                    <option value="admin">Admin</option>
-                    <option value="kitchen">Kitchen</option>
-                </select>
-            </label>
-
-        </div>
-
     </aside>
 
 
     <!-- ================= MAIN CONTENT ================= -->
     <main class="main">
+
+        <section id="home" class="page active-page home-page" aria-labelledby="homeTitle">
+            <div class="home-topbar">
+                <a class="home-brand" href="/" aria-label="Edwin's Lomi House home">
+                    <img src="image/logo.png" alt="Edwin's Lomi House logo">
+                    <span>Edwin's <strong>Lomi House</strong></span>
+                </a>
+                <span class="home-status">
+                    <i class="fa-solid fa-circle"></i>
+                    Restaurant operations
+                </span>
+            </div>
+
+            <div class="home-hero">
+                <div class="home-intro">
+                    <span class="home-eyebrow">WELCOME TO THE HOUSE</span>
+                    <h1 id="homeTitle">Good food. <span>Thoughtful service.</span></h1>
+                    <p>Edwin's Lomi House brings the team together around every bowl. Choose your workspace to get today's service moving.</p>
+                </div>
+                <div class="home-mark" aria-hidden="true">
+                    <i class="fa-solid fa-bowl-food"></i>
+                    <span>Made with care</span>
+                </div>
+            </div>
+
+            <div class="workspace-heading">
+                <div>
+                    <span class="home-eyebrow">YOUR WORKSPACE</span>
+                    <h2>Where would you like to go?</h2>
+                </div>
+                <p>Choose the area that matches your role.</p>
+            </div>
+
+            <div class="workspace-grid">
+                <button class="workspace-card workspace-card-primary" type="button" data-launch-interface="staff" disabled>
+                    <span class="workspace-icon"><i class="fa-solid fa-cash-register"></i></span>
+                    <span class="workspace-copy">
+                        <strong>POS / Staff Operations</strong>
+                        <span>Take orders, manage open tickets, and update menu products.</span>
+                    </span>
+                    <span class="workspace-action">Open staff workspace <i class="fa-solid fa-arrow-right"></i></span>
+                </button>
+
+                <button class="workspace-card workspace-card-kitchen" type="button" data-launch-interface="kitchen" disabled>
+                    <span class="workspace-icon"><i class="fa-solid fa-kitchen-set"></i></span>
+                    <span class="workspace-copy">
+                        <strong>Kitchen Display</strong>
+                        <span>Follow incoming orders and keep kitchen service in sync.</span>
+                    </span>
+                    <span class="workspace-action">Open kitchen display <i class="fa-solid fa-arrow-right"></i></span>
+                </button>
+
+                <button id="adminDashboardEntry" class="workspace-card workspace-card-admin" type="button" aria-describedby="managerAccessMessage" disabled>
+                    <span class="workspace-icon"><i class="fa-solid fa-chart-line"></i></span>
+                    <span class="workspace-copy">
+                        <strong>Admin Dashboard</strong>
+                        <span>Sales, reports, inventory, team, and system settings.</span>
+                    </span>
+                    <span class="workspace-action">Manager verification required <i class="fa-solid fa-lock"></i></span>
+                </button>
+            </div>
+            <p id="managerAccessMessage" class="manager-access-message" role="status" aria-live="polite">Admin tools require the shared Manager PIN and Google reCAPTCHA verification.</p>
+
+            <footer class="home-footer">
+                <span>Edwin's Lomi House</span>
+                <span>Serving every bowl with care</span>
+            </footer>
+        </section>
 
         <!-- HEADER -->
         <header class="header">
@@ -120,6 +179,63 @@
                 <h1 id="pageTitle">Dashboard</h1>
                 <p id="pageSubtitle">Welcome back! Here's today's overview.</p>
             </div>
+
+            <nav id="staffWorkspaceNav" class="workspace-top-nav" aria-label="Staff workspace navigation">
+                <button class="workspace-nav-link" type="button" onclick="showHomePage()">
+                    <i class="fa-solid fa-house"></i>
+                    Home
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="pos" onclick="showPage('pos', this)">
+                    <i class="fa-solid fa-cash-register"></i>
+                    POS
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="orders" onclick="showPage('orders', this)">
+                    <i class="fa-solid fa-receipt"></i>
+                    Orders
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="products" onclick="showPage('products', this)">
+                    <i class="fa-solid fa-bowl-food"></i>
+                    Products
+                </button>
+            </nav>
+
+            <nav id="kitchenWorkspaceNav" class="workspace-top-nav" aria-label="Kitchen workspace navigation">
+                <button class="workspace-nav-link" type="button" onclick="showHomePage()">
+                    <i class="fa-solid fa-house"></i>
+                    Home
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="kitchen" onclick="showPage('kitchen', this)">
+                    <i class="fa-solid fa-kitchen-set"></i>
+                    Kitchen
+                </button>
+            </nav>
+
+            <nav id="adminWorkspaceNav" class="workspace-top-nav" aria-label="Admin workspace navigation">
+                <button class="workspace-nav-link" type="button" onclick="showHomePage()">
+                    <i class="fa-solid fa-house"></i>
+                    Home
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="dashboard" onclick="showPage('dashboard', this)">
+                    <i class="fa-solid fa-chart-line"></i>
+                    Overview
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="reports" onclick="showPage('reports', this)">
+                    <i class="fa-solid fa-chart-column"></i>
+                    Sales & Reports
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="inventory" onclick="showPage('inventory', this)">
+                    <i class="fa-solid fa-boxes-stacked"></i>
+                    Inventory
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="staff" onclick="showPage('staff', this)">
+                    <i class="fa-solid fa-users"></i>
+                    Team
+                </button>
+                <button class="workspace-nav-link" type="button" data-interface-page="settings" onclick="showPage('settings', this)">
+                    <i class="fa-solid fa-gear"></i>
+                    Settings
+                </button>
+            </nav>
 
             <div class="header-right">
 
@@ -142,11 +258,6 @@
                     </section>
                 </div>
 
-                <button id="movementApprovalButton" class="icon-button movement-approval-button" type="button" aria-label="Staff movement approvals" aria-expanded="false" aria-controls="movementApprovalModal" hidden>
-                    <i class="fa-solid fa-user-clock"></i>
-                    <span id="movementApprovalCount" class="notification-badge hidden"></span>
-                </button>
-
                 <div class="profile profile-button" aria-label="Current interface">
                     <div class="avatar">JD</div>
 
@@ -160,63 +271,21 @@
 
         </header>
 
-        <section id="movementApprovalModal" class="movement-approval-modal hidden" role="dialog" aria-modal="true" aria-labelledby="movementApprovalTitle" aria-hidden="true">
-            <div class="movement-approval-dialog">
-                <div class="movement-approval-heading">
-                    <div>
-                        <h2 id="movementApprovalTitle">Staff Movement Approvals</h2>
-                        <p>Verify the staff member's original valid ID in person before approving. No ID images or face data are collected.</p>
-                    </div>
-                    <button id="closeMovementApprovalModal" class="icon-button" type="button" aria-label="Close movement approvals">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
-                </div>
-                <div class="card staff-movement-admin-card">
-                    <form id="movementAdminUnlockForm" class="movement-admin-unlock">
-                        <label for="movementAdminPin">Admin approval PIN</label>
-                        <input id="movementAdminPin" type="password" autocomplete="current-password" required>
-                        <button class="primary-btn" type="submit">Unlock Approvals</button>
-                        <button class="secondary-btn" id="lockMovementAdmin" type="button" hidden>Lock</button>
-                    </form>
-                    <p id="movementAdminMessage" class="movement-message" role="status" aria-live="polite"></p>
-
-                    <div id="movementAdminControls" hidden>
-                        <div class="movement-pin-setup">
-                            <h4>Set or Reset a Staff PIN</h4>
-                            <p>Staff PINs must be 8–12 digits. Only a salted password hash is stored.</p>
-                            <label for="movementPinStaff">Staff member</label>
-                            <select id="movementPinStaff"></select>
-                            <label for="movementStaffPin">New staff PIN</label>
-                            <input id="movementStaffPin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12">
-                            <button class="secondary-btn" id="saveMovementStaffPin" type="button">Save Staff PIN</button>
-                        </div>
-
-                        <h4>Pending Requests</h4>
-                        <div class="table-wrapper">
-                            <table>
-                                <thead><tr><th>Staff</th><th>Movement</th><th>Requested</th><th>In-person ID check</th><th>Decision</th></tr></thead>
-                                <tbody id="staffMovementRequestsBody"></tbody>
-                            </table>
-                        </div>
-
-                        <h4>Recent Movement Audit</h4>
-                        <div class="table-wrapper">
-                            <table>
-                                <thead><tr><th>Time</th><th>Staff</th><th>Movement</th><th>Action</th><th>Performed By</th><th>Result / ID check</th></tr></thead>
-                                <tbody id="staffMovementAuditBody"></tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-
         <!-- ================================================= -->
         <!-- DASHBOARD -->
         <!-- ================================================= -->
 
         <section id="dashboard" class="page active-page">
+            <div class="dashboard-verification-shortcut">
+                <div>
+                    <h2>Staff ID verification</h2>
+                    <p>Open the current staff registration and ID verification page. Live checks still need the provider setup.</p>
+                </div>
+                <a class="primary-btn dashboard-verification-link" href="/staff-verification-demo.html">
+                    <i class="fa-solid fa-id-card" aria-hidden="true"></i>
+                    Open staff verification
+                </a>
+            </div>
 
             <div class="stats-grid">
 
@@ -379,9 +448,11 @@
                                 <th>Order ID</th>
                                 <th>Table</th>
                                 <th>Products</th>
+                                <th>Staff</th>
                                 <th>Total</th>
                                 <th>Payment</th>
                                 <th>Status</th>
+                                <th class="recent-orders-action-header">Action</th>
                             </tr>
                         </thead>
 
@@ -405,24 +476,19 @@
             <div class="card staff-movement-request-card">
                 <div class="card-header">
                     <div>
-                        <h3>Staff Entry / Exit Request</h3>
-                        <p>Requests require an admin decision and an in-person ID check. ID images are not stored.</p>
+                        <h3>Staff Clock-In</h3>
+                        <p>Manager approval is required to start or end a staff shift.</p>
                     </div>
                 </div>
                 <div class="staff-movement-request-form">
-                    <label>Staff member
-                        <select id="staffMovementStaff"></select>
+                    <label id="staffClockInControls">Staff member
+                        <select id="staffClockMember"></select>
                     </label>
-                    <label>Movement
-                        <select id="staffMovementType">
-                            <option value="entry">Enter / Clock In</option>
-                            <option value="exit">Leave / Clock Out</option>
-                        </select>
-                    </label>
-                    <label>Personal PIN
-                        <input id="staffMovementPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12">
-                    </label>
-                    <button class="primary-btn" id="requestStaffMovement" type="button">Request Approval</button>
+                    <button class="primary-btn" id="staffClockInButton" type="button">Clock In</button>
+                    <div id="staffClockActiveControls" hidden>
+                        <p id="staffClockActiveLabel"></p>
+                        <button class="secondary-btn" id="staffClockOutButton" type="button">Clock Out</button>
+                    </div>
                 </div>
                 <p id="staffMovementMessage" class="movement-message" role="status" aria-live="polite"></p>
             </div>
@@ -546,8 +612,13 @@
                         </div>
 
                         <div>
+                            <span>VAT exemption</span>
+                            <strong id="vatRemovedTotal">₱0.00</strong>
+                        </div>
+
+                        <div>
                             <span>Discount</span>
-                            <strong>₱0.00</strong>
+                            <strong id="discountTotal">₱0.00</strong>
                         </div>
 
                         <div class="total">
@@ -591,6 +662,7 @@
                     <option>Completed</option>
                     <option>Delivered</option>
                     <option>Cancelled</option>
+                    <option>VOIDED</option>
                 </select>
 
                 <button class="clear-btn" type="button" onclick="clearPastOrders()">
@@ -815,9 +887,6 @@
                             <span id="prepBatchOutputUnit"></span>
                         </div>
                     </label>
-                    <label>Staff member
-                        <select id="prepBatchStaff" required></select>
-                    </label>
                     <div class="prep-batch-input-heading">
                         <strong>Raw ingredients used</strong>
                         <button class="secondary-btn" id="addPrepBatchInput" type="button">Add Ingredient</button>
@@ -868,7 +937,7 @@
 
         <section id="staff" class="page">
             <div class="settings-header">
-                <button class="primary-btn" type="button" onclick="openStaffEditor()">
+                <button class="primary-btn" type="button" onclick="window.location.href='/staff-verification-demo.html'">
                     <i class="fa-solid fa-plus"></i>
                     Add Staff
                 </button>
@@ -927,6 +996,19 @@
                             <input id="restaurantLogoInput" type="file" accept="image/*">
                             <small id="logoUploadStatus" role="status" aria-live="polite">Your logo is saved in this browser.</small>
                         </div>
+                    </div>
+
+                    <div class="settings-card">
+                        <h3>Manager PIN</h3>
+                        <p>One shared PIN protects the Admin Dashboard and manager-authorized operations.</p>
+                        <form id="managerPinChangeForm" class="manager-pin-change-form">
+                            <label for="managerNewPin">New Manager PIN (8–12 digits)</label>
+                            <input id="managerNewPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="8" maxlength="12" pattern="[0-9]{8,12}" required>
+                            <label for="managerConfirmPin">Confirm Manager PIN</label>
+                            <input id="managerConfirmPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="8" maxlength="12" pattern="[0-9]{8,12}" required>
+                            <button class="secondary-btn" type="submit">Change Manager PIN</button>
+                            <p id="managerPinChangeMessage" class="movement-message" role="status" aria-live="polite"></p>
+                        </form>
                     </div>
                 </div>
 
@@ -1042,6 +1124,27 @@
                         <option value="All">All Time</option>
                     </select>
 
+                    <select id="reportStaffFilter" aria-label="Filter transactions by staff">
+                        <option value="">All staff</option>
+                    </select>
+
+                    <select id="reportStatusFilter" aria-label="Filter transactions by status">
+                        <option value="">All statuses</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Voided">Voided</option>
+                        <option value="Refunded">Refunded</option>
+                    </select>
+
+                    <input id="reportStaffIdFilter" class="report-filter-input" type="search" inputmode="numeric" placeholder="Staff ID" aria-label="Filter transactions by staff ID">
+                    <input id="reportTransactionFilter" class="report-filter-input" type="search" placeholder="Transaction / Order #" aria-label="Filter transactions by transaction ID or order number">
+                    <input id="reportDateFilter" class="report-filter-input" type="date" aria-label="Filter transactions by date">
+
+                    <button id="clearReportFilters" class="secondary-btn" type="button">
+                        <i class="fa-solid fa-filter-circle-xmark"></i>
+                        Clear
+                    </button>
+
                     <button id="exportSalesReport" class="primary-btn" type="button">
                         <i class="fa-solid fa-download"></i>
                         Export
@@ -1072,9 +1175,33 @@
                 </div>
 
                 <div class="report-card">
-                    <span>Cancelled</span>
+                    <span>Cancelled / Voided</span>
                     <h2 id="reportCancelledOrders">0</h2>
                     <small id="reportCancelledNote">No data yet</small>
+                </div>
+
+                <div class="report-card">
+                    <span>Regular Sales</span>
+                    <h2 id="reportRegularSales">₱0.00</h2>
+                    <small>Net collected without statutory discounts</small>
+                </div>
+
+                <div class="report-card">
+                    <span>Discounted Sales</span>
+                    <h2 id="reportDiscountedSales">₱0.00</h2>
+                    <small>Net collected after statutory discounts</small>
+                </div>
+
+                <div class="report-card">
+                    <span>Senior Citizen Discounts</span>
+                    <h2 id="reportSeniorDiscounts">₱0.00</h2>
+                    <small>Discount value; not additional sales</small>
+                </div>
+
+                <div class="report-card">
+                    <span>PWD Discounts</span>
+                    <h2 id="reportPwdDiscounts">₱0.00</h2>
+                    <small>Discount value; not additional sales</small>
                 </div>
 
             </div>
@@ -1101,8 +1228,12 @@
                                 <th>Date</th>
                                 <th>Total Orders</th>
                                 <th>Completed</th>
-                                <th>Cancelled</th>
+                                <th>Cancelled / Voided</th>
                                 <th>Total Sales</th>
+                                <th>Regular Sales</th>
+                                <th>Discounted Sales</th>
+                                <th>SC Discounts</th>
+                                <th>PWD Discounts</th>
                             </tr>
 
                         </thead>
@@ -1121,7 +1252,7 @@
 
                     <div>
                         <h3>Order Transactions</h3>
-                        <p>Complete transaction history</p>
+                        <p id="reportTransactionsSubtitle">Complete transaction history with staff accountability</p>
                     </div>
 
                 </div>
@@ -1133,12 +1264,18 @@
                         <thead>
 
                             <tr>
-                                <th>Order ID</th>
-                                <th>Date</th>
-                                <th>Products</th>
+                                <th>Transaction ID</th>
+                                <th>Order Number</th>
+                                <th>Staff Name</th>
+                                <th>Staff ID</th>
+                                <th>Date and Time</th>
+                                <th>Order Details</th>
                                 <th>Payment</th>
-                                <th>Status</th>
+                                <th>Subtotal</th>
+                                <th>Discount</th>
                                 <th>Total</th>
+                                <th>Status</th>
+                                <th>Details</th>
                             </tr>
 
                         </thead>
@@ -1196,27 +1333,32 @@
     </div>
 </div>
 
-<div id="staffEditorModal" class="payment-modal hidden" aria-hidden="true">
-    <div class="payment-modal-content product-editor-content" role="dialog" aria-modal="true" aria-labelledby="staffEditorTitle">
-        <div class="payment-modal-header">
-            <h3 id="staffEditorTitle">Add Staff</h3>
-            <button class="close-payment" aria-label="Close staff editor" onclick="closeStaffEditor()">
+<div id="managerAuthModal" class="manager-auth-modal hidden" aria-hidden="true" hidden>
+    <div class="manager-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="managerAuthTitle">
+        <div class="manager-auth-heading">
+            <div>
+                <h2 id="managerAuthTitle">Manager Verification</h2>
+                <p id="managerAuthDescription">Enter the shared Manager PIN to continue.</p>
+            </div>
+            <button id="managerAuthClose" type="button" aria-label="Cancel manager verification">
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
-        <div class="product-editor-form">
-            <label>Name<input id="staffNameInput" type="text"></label>
-            <label>Role<input id="staffRoleInput" type="text" placeholder="Cashier, Kitchen Staff..."></label>
-            <label>Email<input id="staffContactInput" type="email" placeholder="name@example.com"></label>
-            <label class="product-availability-toggle">
-                <span>Active staff member</span>
-                <input id="staffActiveInput" type="checkbox" checked>
-            </label>
-        </div>
-        <div class="payment-modal-actions">
-            <button class="secondary-btn" type="button" onclick="closeStaffEditor()">Cancel</button>
-            <button class="primary-btn" type="button" onclick="saveStaffMember()">Add Staff</button>
-        </div>
+        <form id="managerAuthForm">
+            <label for="managerAuthPin">Manager PIN</label>
+            <div class="manager-auth-pin-field">
+                <input id="managerAuthPin" type="password" inputmode="numeric" autocomplete="off" minlength="8" maxlength="12" required>
+                <button id="toggleManagerAuthPin" type="button" aria-pressed="false">Show</button>
+            </div>
+            <div id="managerAuthCaptchaWrap" hidden>
+                <div id="managerAuthCaptcha"></div>
+            </div>
+            <p id="managerAuthMessage" class="manager-auth-message" role="status" aria-live="polite"></p>
+            <div class="manager-auth-actions">
+                <button id="managerAuthCancel" type="button">Cancel</button>
+                <button id="managerAuthConfirm" type="submit">Confirm</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -1234,9 +1376,30 @@
             </button>
         </div>
 
-        <label class="payment-staff-select" for="confirmingStaff">Staff member completing this order
-            <select id="confirmingStaff" required></select>
-        </label>
+        <p class="payment-staff-select">Staff completing this order: <strong id="activeOrderStaffName">Clock in to continue</strong></p>
+
+        <section class="checkout-discount" aria-labelledby="checkoutDiscountTitle">
+            <div class="checkout-discount-heading">
+                <div>
+                    <h4 id="checkoutDiscountTitle">Senior Citizen / PWD discount</h4>
+                    <p>Select only qualifying portions consumed by each cardholder.</p>
+                </div>
+                <button class="secondary-btn" id="addDiscountBeneficiary" type="button">Add cardholder</button>
+            </div>
+            <div id="discountBeneficiaries" class="discount-beneficiaries"></div>
+            <p id="discountValidationMessage" class="movement-message" role="status" aria-live="polite"></p>
+            <div class="checkout-discount-summary">
+                <div><span>Original subtotal</span><strong id="checkoutOriginalSubtotal">₱0.00</strong></div>
+                <div><span>VAT-exempt eligible purchases</span><strong id="checkoutVatExemptSales">₱0.00</strong></div>
+                <div><span>VAT removed from eligible purchases</span><strong id="checkoutVatRemoved">₱0.00</strong></div>
+                <div><span>VAT on remaining items</span><strong id="checkoutVatAmount">₱0.00</strong></div>
+                <div><span>SC discount</span><strong id="checkoutSeniorDiscount">₱0.00</strong></div>
+                <div><span>PWD discount</span><strong id="checkoutPwdDiscount">₱0.00</strong></div>
+                <div><span>Delivery fee</span><strong id="checkoutDeliveryFee">₱0.00</strong></div>
+                <div class="checkout-discount-total"><span>Amount due</span><strong id="checkoutFinalTotal">₱0.00</strong></div>
+            </div>
+            <small class="checkout-discount-notice">Prices include VAT. The system removes VAT only from the qualifying portions and applies the 20% statutory discount to those portions.</small>
+        </section>
 
         <div class="payment-options">
             <button class="payment-option active" type="button" data-payment="Cash">
@@ -1290,8 +1453,48 @@
         <div id="orderViewContent" class="order-view-details"></div>
         <div class="payment-modal-actions">
             <button class="secondary-btn" id="editOrderButton" type="button" hidden>Edit Order</button>
+            <button class="small-btn void-order-btn" id="voidOrderFromDetailsBtn" type="button" hidden>Void Order</button>
             <button class="primary-btn" type="button" onclick="closeOrderView()">Close</button>
         </div>
+    </div>
+</div>
+
+<div id="transactionDetailModal" class="payment-modal hidden" aria-hidden="true">
+    <div class="payment-modal-content transaction-detail-content" role="dialog" aria-modal="true" aria-labelledby="transactionDetailTitle">
+        <div class="payment-modal-header">
+            <h3 id="transactionDetailTitle">Transaction Details</h3>
+            <button class="close-payment" type="button" aria-label="Close transaction details" onclick="closeTransactionDetail()">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div id="transactionDetailContent" class="order-view-details">
+            <p class="transaction-detail-loading">Loading transaction record...</p>
+        </div>
+        <div class="payment-modal-actions">
+            <button class="primary-btn" type="button" onclick="closeTransactionDetail()">Close</button>
+        </div>
+    </div>
+</div>
+
+<div id="voidOrderModal" class="payment-modal hidden" aria-hidden="true">
+    <div class="payment-modal-content void-order-content" role="dialog" aria-modal="true" aria-labelledby="voidOrderTitle">
+        <div class="payment-modal-header">
+            <h3 id="voidOrderTitle">Void Order</h3>
+            <button class="close-payment" type="button" aria-label="Close void order dialog" data-close-void-order>
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <p id="voidOrderSummary" class="void-order-summary"></p>
+        <p class="void-order-notice">Voiding is permanent and keeps the transaction for audit. Paid orders must be refunded or reversed separately first; this action never changes payment records.</p>
+        <form id="voidOrderForm">
+            <label for="voidOrderReason">Reason for voiding</label>
+            <textarea id="voidOrderReason" name="reason" minlength="3" maxlength="500" required></textarea>
+            <p id="voidOrderError" class="void-order-error" role="alert" hidden></p>
+            <div class="payment-modal-actions">
+                <button class="secondary-btn" type="button" data-close-void-order>Cancel</button>
+                <button class="primary-btn" id="continueVoidOrderBtn" type="submit">Continue to Manager PIN</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -1337,6 +1540,11 @@
                 <textarea id="productRecipeInput" rows="5" placeholder="Fresh lomi noodles: 120 g&#10;Prepared stock: 300 mL&#10;Eggs: 1 pcs"></textarea>
                 <small class="product-recipe-help">Enter one ingredient per line as name: amount unit. Use g/kg, mL/L, or pcs; compatible units are converted automatically. Recipes are required for automatic stock deduction.</small>
             </label>
+            <label class="product-discount-toggle">
+                <span>Eligible for Senior Citizen/PWD discounts</span>
+                <input id="productDiscountEligibleInput" type="checkbox">
+                <small class="product-recipe-help">Mark only qualifying food or drinks for the cardholder's exclusive consumption. A Manager PIN is required to change this setting.</small>
+            </label>
             <label class="product-availability-toggle">
                 <span>Available for new orders</span>
                 <input id="productAvailableInput" type="checkbox">
@@ -1351,6 +1559,7 @@
 </div>
 
 <script src="backend.js"></script>
+<script src="manager-auth.js"></script>
 <script src="script.js"></script>
 <script src="auth.js"></script>
 
